@@ -3,19 +3,22 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>物件シミュレーター（ステップ1：収益性）</title>
+<title>物件シミュレーター（ステップ2：収益性・金利ストレス・逆算）</title>
 <!--
   ============================================================
-  物件シミュレーター ステップ1（収益性：家賃ストレス）
+  物件シミュレーター
+    ステップ1：収益性（家賃ストレス）
+    ステップ2：金利ストレス本格版・逆算・印刷と共有
   ------------------------------------------------------------
   ・ブラウザだけで動きます。インターネット接続は不要です。
   ・入力した数字は外部に送信しません（このブラウザの中だけで計算）。
+    CSV・保存ファイルは、このパソコンの中に保存されるだけです。
+  ・金額の単位はすべて「円」です。
   ・中身は3つの層に分かれています：
       1. 設定ブロック   … 初期値・しきい値など（DEFAULT_SETTINGS）
       2. 計算エンジン   … 数字だけを扱う部分（Engine）
-      3. 画面表示       … 入力の読み取りと結果の表示（UI）
-  ・ステップ2（金利ストレス本格版・逆算）とステップ3（担保評価）は、
-    Engine と UI に部品を足して追加する想定です。
+      3. 画面表示       … 入力の読み取り・結果の表示・印刷・共有（UI / Share）
+  ・ステップ3（担保評価）は Engine と UI に部品を足して追加する想定です。
   ============================================================
 -->
 <style>
@@ -34,15 +37,18 @@
   .disclaimer { position: sticky; top: 0; z-index: 100; background: #7a1f1f; color: #fff;
                 font-weight: bold; text-align: center; padding: 8px 12px; font-size: 15px; letter-spacing: .02em; }
 
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 20px;
-           background: var(--card); border-bottom: 1px solid var(--line); }
+  header { padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
+  header .top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   header h1 { font-size: 18px; margin: 0; flex: 1; }
   header .mode-label { font-size: 12px; color: var(--sub); }
-  button { font: inherit; padding: 6px 14px; border: 1px solid var(--accent); background: #fff;
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+  .toolbar .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+  .toolbar .msg { font-size: 12px; color: var(--green); }
+  button { font: inherit; font-size: 13px; padding: 5px 12px; border: 1px solid var(--accent); background: #fff;
            color: var(--accent); border-radius: 6px; cursor: pointer; }
   button.primary { background: var(--accent); color: #fff; }
 
-  main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
+  main { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; padding: 16px 20px; max-width: 1500px; margin: 0 auto; }
   @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
 
   section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; }
@@ -54,13 +60,15 @@
   .field label .code { display: inline-block; min-width: 2.2em; font-weight: bold; color: var(--accent); }
   .field .row { display: flex; align-items: center; gap: 4px; }
   .field input, .field select, .field textarea { font: inherit; width: 100%; padding: 4px 6px; border: 1px solid #bcccdc; border-radius: 4px; background: #fff; }
+  .field input.numtxt { text-align: right; font-variant-numeric: tabular-nums; }
   .field input[type=checkbox] { width: auto; }
   .field .unit { font-size: 12px; color: var(--sub); white-space: nowrap; }
   .field .calc { padding: 4px 6px; background: #eef2f7; border-radius: 4px; min-height: 28px; font-weight: bold; }
   .field .hint { font-size: 11px; color: var(--sub); }
+  .field .man-hint { font-size: 11px; color: var(--sub); text-align: right; padding-right: 2.6em; min-height: 1em; }
   .field.wide { grid-column: 1 / -1; }
 
-  .results { position: sticky; top: 48px; align-self: start; }
+  .results { align-self: start; }
   .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   .card { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
   .card .k { font-size: 12px; color: var(--sub); }
@@ -70,16 +78,25 @@
   .judge { text-align: center; border-radius: 8px; padding: 10px; margin-bottom: 10px; font-weight: bold; }
   .judge .big { font-size: 28px; }
   .judge .sub { font-size: 12px; font-weight: normal; }
-  .lv-red    { background: var(--red-bg);    color: var(--red);    border: 1px solid var(--red); }
-  .lv-yellow { background: var(--yellow-bg); color: var(--yellow); border: 1px solid var(--yellow); }
-  .lv-green  { background: var(--green-bg);  color: var(--green);  border: 1px solid var(--green); }
-  .lv-none   { background: #eef2f7; color: var(--sub); border: 1px solid var(--line); }
+  .lv-red    { background: var(--red-bg);    color: var(--red); }
+  .lv-yellow { background: var(--yellow-bg); color: var(--yellow); }
+  .lv-green  { background: var(--green-bg);  color: var(--green); }
+  .lv-none   { background: #eef2f7; color: var(--sub); }
+  .judge.lv-red, .card.lv-red { border: 1px solid var(--red); }
+  .judge.lv-yellow, .card.lv-yellow { border: 1px solid var(--yellow); }
+  .judge.lv-green, .card.lv-green { border: 1px solid var(--green); }
 
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
-  td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.c, th.c { text-align: center; white-space: nowrap; }
   th { background: #f0f4f8; font-weight: normal; color: var(--sub); }
   .formula { font-size: 11px; color: var(--sub); }
+  .scroll { overflow-x: auto; }
+  .matrix td { text-align: center; font-variant-numeric: tabular-nums; border: 1px solid #fff; }
+  .matrix td.here { outline: 3px solid var(--ink); outline-offset: -3px; font-weight: bold; }
+  .proj { font-size: 12px; }
+  .proj tr.rate-up td { border-top: 2px solid var(--accent); }
 
   .warn { background: var(--red-bg); color: var(--red); border-left: 4px solid var(--red); padding: 6px 10px; margin: 6px 0; font-size: 13px; }
   .note { background: #f0f4f8; color: var(--sub); border-left: 4px solid #9fb3c8; padding: 6px 10px; margin: 6px 0; font-size: 12px; }
@@ -88,16 +105,16 @@
   .self-only { display: none; }
   body.mode-self .self-only { display: block; }
   body.mode-self tr.self-only { display: table-row; }
-  body.mode-self .nagano-only { display: none; }
+  body.mode-self span.self-only, body.mode-self button.self-only { display: inline-block; }
 
   /* 印刷用の外枠（画面では普通のブロック） */
   table.pw, table.pw > tbody, table.pw > tbody > tr, table.pw > tbody > tr > td { display: block; border: 0; padding: 0; }
-  .print-only { display: none; }
+  .print-only, #summary { display: none; }
 
   @media print {
-    @page { margin: 12mm; }
+    @page { size: A4; margin: 10mm; }
     body { background: #fff; font-size: 11px; }
-    .no-print, header button { display: none !important; }
+    .no-print, header .toolbar { display: none !important; }
     .disclaimer { display: none; }
     table.pw { display: table; width: 100%; }
     table.pw > thead { display: table-header-group; }
@@ -107,9 +124,24 @@
     table.pw > tbody > tr > td, table.pw > thead > tr > td, table.pw > tfoot > tr > td { display: table-cell; border: 0; padding: 0; }
     .print-disc { border: 2px solid #7a1f1f; color: #7a1f1f; font-weight: bold; text-align: center; padding: 4px; margin: 4px 0; font-size: 12px; }
     main { display: block; padding: 0; }
-    .results { position: static; }
     section { break-inside: avoid; border-color: #999; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+    /* 提案用1枚印刷：サマリーだけを出す */
+    body.print-summary header, body.print-summary main { display: none !important; }
+    body.print-summary #summary { display: block; }
   }
+
+  /* 提案用サマリーの見た目 */
+  #summary { font-size: 10.5px; }
+  #summary h1 { font-size: 16px; margin: 4px 0; }
+  #summary .meta { color: var(--sub); margin-bottom: 6px; }
+  #summary .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+  #summary h2 { font-size: 12px; margin: 8px 0 3px; border-bottom: 1.5px solid var(--accent); }
+  #summary table { font-size: 10.5px; }
+  #summary th, #summary td { padding: 2px 4px; }
+  #summary .sj { text-align: center; padding: 6px; border-radius: 6px; font-weight: bold; margin: 6px 0; }
+  #summary .sj .big { font-size: 20px; }
 </style>
 </head>
 <body>
@@ -121,11 +153,25 @@
 <tfoot class="print-only"><tr><td><div class="print-disc" data-disc></div></td></tr></tfoot>
 <tbody><tr><td>
 <header>
-  <h1>物件シミュレーター <small style="font-weight:normal;font-size:13px;">ステップ1：収益性（家賃ストレス）</small></h1>
-  <span class="mode-label" id="modeLabel"></span>
-  <button id="btnMode" type="button">詳細モード（自分用）へ</button>
-  <button id="btnDummy" type="button">ダミーデータに戻す</button>
-  <button id="btnPrint" type="button" class="primary">印刷</button>
+  <div class="top">
+    <h1>物件シミュレーター <small style="font-weight:normal;font-size:13px;">収益性（家賃ストレス・金利ストレス・逆算）</small></h1>
+    <span class="mode-label" id="modeLabel"></span>
+    <button id="btnMode" type="button">詳細モード（自分用）へ</button>
+  </div>
+  <div class="toolbar">
+    <button id="btnPrintSummary" type="button" class="primary">提案用1枚印刷</button>
+    <button id="btnPrint" type="button">画面全体を印刷</button>
+    <span class="sep"></span>
+    <button id="btnCsv" type="button">CSV出力（Excel）</button>
+    <button id="btnCopy" type="button">結果をテキストでコピー</button>
+    <span class="sep"></span>
+    <button id="btnSave" type="button">入力を保存</button>
+    <button id="btnLoad" type="button">入力を読込</button>
+    <input type="file" id="fileLoad" accept=".json,application/json" style="display:none">
+    <span class="sep"></span>
+    <button id="btnDummy" type="button">ダミーデータに戻す</button>
+    <span class="msg" id="toolMsg"></span>
+  </div>
 </header>
 
 <main>
@@ -147,26 +193,26 @@
         </select></div>
       <div class="field"><label><span class="code">A5</span>築年月</label><input data-k="builtYm" type="month">
         <div class="hint">築年数：<b id="out_age"></b></div></div>
-      <div class="field"><label><span class="code">A6</span>土地面積</label><div class="row"><input data-k="landArea" type="number" step="0.01" min="0"><span class="unit">㎡</span></div></div>
-      <div class="field"><label><span class="code">A7</span>延床面積</label><div class="row"><input data-k="floorArea" type="number" step="0.01" min="0"><span class="unit">㎡</span></div></div>
-      <div class="field"><label><span class="code">A8</span>戸数</label><div class="row"><input data-k="units" type="number" step="1" min="0"><span class="unit">戸</span></div></div>
-      <div class="field"><label><span class="code">A9</span>現況入居率</label><div class="row"><input data-k="occupancyNow" type="number" step="0.1" min="0" max="100"><span class="unit">%</span></div></div>
+      <div class="field"><label><span class="code">A6</span>土地面積</label><div class="row"><input data-k="landArea" class="numtxt" inputmode="decimal"><span class="unit">㎡</span></div></div>
+      <div class="field"><label><span class="code">A7</span>延床面積</label><div class="row"><input data-k="floorArea" class="numtxt" inputmode="decimal"><span class="unit">㎡</span></div></div>
+      <div class="field"><label><span class="code">A8</span>戸数</label><div class="row"><input data-k="units" class="numtxt" inputmode="numeric"><span class="unit">戸</span></div></div>
+      <div class="field"><label><span class="code">A9</span>現況入居率</label><div class="row"><input data-k="occupancyNow" class="numtxt" inputmode="decimal"><span class="unit">%</span></div></div>
       <div class="field wide"><label><span class="code">A10</span>備考</label><textarea data-k="memo" rows="2"></textarea></div>
     </div>
   </section>
 
   <section>
-    <h2>B. 事業費と資金計画 <small style="font-weight:normal;color:var(--sub)">（金額はすべて万円）</small></h2>
+    <h2>B. 事業費と資金計画 <small style="font-weight:normal;color:var(--sub)">（金額はすべて円）</small></h2>
     <div class="grid">
-      <div class="field"><label><span class="code">B1</span>物件価格</label><div class="row"><input data-k="price" type="number" step="1" min="0"><span class="unit">万円</span></div></div>
-      <div class="field"><label><span class="code">B2</span>諸費用</label><div class="row"><input data-k="miscCost" type="number" step="1" min="0" placeholder="空欄＝物件価格×諸費用率"><span class="unit">万円</span></div>
+      <div class="field"><label><span class="code">B1</span>物件価格</label><div class="row"><input data-k="price" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div></div>
+      <div class="field"><label><span class="code">B2</span>諸費用</label><div class="row"><input data-k="miscCost" data-money class="numtxt" inputmode="numeric" placeholder="空欄＝物件価格×諸費用率"><span class="unit">円</span></div>
         <div class="hint" id="hint_misc"></div></div>
-      <div class="field"><label><span class="code">B3</span>改修・修繕費</label><div class="row"><input data-k="renovation" type="number" step="1" min="0"><span class="unit">万円</span></div></div>
+      <div class="field"><label><span class="code">B3</span>改修・修繕費</label><div class="row"><input data-k="renovation" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div></div>
       <div class="field"><label><span class="code">B4</span>総事業費（B1+B2+B3）</label><div class="calc" id="out_B4"></div></div>
-      <div class="field"><label><span class="code">B5</span>自己資金</label><div class="row"><input data-k="equity" type="number" step="1" min="0"><span class="unit">万円</span></div></div>
+      <div class="field"><label><span class="code">B5</span>自己資金</label><div class="row"><input data-k="equity" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div></div>
       <div class="field"><label><span class="code">B6</span>借入額</label>
         <div class="row"><input data-k="loanManual" type="checkbox" id="loanManual"><label for="loanManual" style="font-size:12px;color:var(--sub)">直接入力する</label></div>
-        <div class="row"><input data-k="loanAmount" type="number" step="1" min="0" id="loanAmount"><span class="unit">万円</span></div>
+        <div class="row"><input data-k="loanAmount" data-money class="numtxt" inputmode="numeric" id="loanAmount"><span class="unit">円</span></div>
         <div class="hint">チェックなし＝B4−B5で自動計算</div></div>
       <div class="field"><label><span class="code">B7</span>自己資金割合（B5÷B4）</label><div class="calc" id="out_B7"></div></div>
       <div class="field"><label><span class="code">B8</span>借入割合（B6÷B1）</label><div class="calc" id="out_B8"></div></div>
@@ -176,40 +222,40 @@
   <section>
     <h2>C. 借入条件</h2>
     <div class="grid">
-      <div class="field"><label><span class="code">C1</span>返済期間</label><div class="row"><input data-k="loanYears" type="number" step="1" min="1"><span class="unit">年</span></div></div>
-      <div class="field"><label><span class="code">C2</span>金利（変動金利前提）</label><div class="row"><input data-k="ratePct" type="number" step="0.01" min="0"><span class="unit">%</span></div></div>
+      <div class="field"><label><span class="code">C1</span>返済期間</label><div class="row"><input data-k="loanYears" class="numtxt" inputmode="numeric"><span class="unit">年</span></div></div>
+      <div class="field"><label><span class="code">C2</span>金利（変動金利前提）</label><div class="row"><input data-k="ratePct" class="numtxt" inputmode="decimal"><span class="unit">%</span></div></div>
       <div class="field"><label><span class="code">C3</span>返済方式</label>
         <select data-k="method"><option value="annuity">元利均等</option><option value="linear">元金均等</option></select></div>
-      <div class="field"><label><span class="code">C4</span>据置期間（利息のみ支払う期間）</label><div class="row"><input data-k="graceMonths" type="number" step="1" min="0"><span class="unit">か月</span></div></div>
+      <div class="field"><label><span class="code">C4</span>据置期間（利息のみ支払う期間）</label><div class="row"><input data-k="graceMonths" class="numtxt" inputmode="numeric"><span class="unit">か月</span></div></div>
       <div class="field"><label><span class="code">C5</span>年間返済額</label><div class="calc" id="out_C5"></div><div class="hint" id="hint_C5"></div></div>
       <div class="field"><label><span class="code">C6</span>金利ストレス幅</label><div class="calc" id="out_C6"></div><div class="hint">詳細モードの設定欄で変更</div></div>
     </div>
   </section>
 
   <section>
-    <h2>D. 収入（年額・万円）</h2>
+    <h2>D. 収入（年額・円）</h2>
     <div class="grid">
-      <div class="field"><label><span class="code">D1</span>満室想定の年間家賃</label><div class="row"><input data-k="rentFull" type="number" step="1" min="0"><span class="unit">万円</span></div></div>
-      <div class="field"><label><span class="code">D2</span>現況の年間家賃</label><div class="row"><input data-k="rentNow" type="number" step="1" min="0"><span class="unit">万円</span></div><div class="hint">参考表示（ステップ1の計算では使いません）</div></div>
-      <div class="field"><label><span class="code">D3</span>空室率の見込み</label><div class="row"><input data-k="vacancyRate" type="number" step="0.1" min="0" max="100"><span class="unit">%</span></div><div class="hint">参考表示（ステップ1の計算では使いません）</div></div>
-      <div class="field"><label><span class="code">D4</span>その他収入</label><div class="row"><input data-k="otherIncome" type="number" step="1" min="0"><span class="unit">万円</span></div><div class="hint">駐車場・自販機など</div></div>
+      <div class="field"><label><span class="code">D1</span>満室想定の年間家賃</label><div class="row"><input data-k="rentFull" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div></div>
+      <div class="field"><label><span class="code">D2</span>現況の年間家賃</label><div class="row"><input data-k="rentNow" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div><div class="hint">参考表示（計算では使いません）</div></div>
+      <div class="field"><label><span class="code">D3</span>空室率の見込み</label><div class="row"><input data-k="vacancyRate" class="numtxt" inputmode="decimal"><span class="unit">%</span></div><div class="hint">参考表示（計算では使いません）</div></div>
+      <div class="field"><label><span class="code">D4</span>その他収入</label><div class="row"><input data-k="otherIncome" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div><div class="hint">駐車場・自販機など</div></div>
       <div class="field"><label><span class="code">D5</span>家賃ストレス率</label><div class="calc" id="out_D5"></div><div class="hint">詳細モードの設定欄で変更</div></div>
       <div class="field"><label><span class="code">D6</span>ストレス後の年間収入</label><div class="calc" id="out_D6"></div><div class="hint">D1×(1−D5)＋D4</div></div>
     </div>
   </section>
 
   <section>
-    <h2>E. 経費（年額・万円）</h2>
+    <h2>E. 経費（年額・円）</h2>
     <div class="grid">
       <div class="field"><label><span class="code">E1</span>管理費</label>
-        <div class="row"><input data-k="mgmtValue" type="number" step="0.1" min="0">
-          <select data-k="mgmtUnit" style="width:auto"><option value="pct">% (家賃に対して)</option><option value="yen">万円</option></select></div>
+        <div class="row"><input data-k="mgmtValue" class="numtxt" inputmode="decimal" id="mgmtValue">
+          <select data-k="mgmtUnit" style="width:auto"><option value="pct">% (家賃に対して)</option><option value="yen">円</option></select></div>
         <div class="hint" id="hint_mgmt"></div></div>
-      <div class="field"><label><span class="code">E2</span>火災・地震保険料</label><div class="row"><input data-k="insurance" type="number" step="0.1" min="0"><span class="unit">万円</span></div></div>
-      <div class="field"><label><span class="code">E3</span>固定資産税・都市計画税</label><div class="row"><input data-k="propertyTax" type="number" step="0.1" min="0"><span class="unit">万円</span></div></div>
-      <div class="field"><label><span class="code">E4</span>修繕積立・維持費</label><div class="row"><input data-k="repair" type="number" step="0.1" min="0"><span class="unit">万円</span></div><div class="hint">ステップ1は入力値をそのまま使用（築年数による増加は将来対応）</div></div>
-      <div class="field"><label><span class="code">E5</span>共用部の水道光熱費</label><div class="row"><input data-k="utilities" type="number" step="0.1" min="0"><span class="unit">万円</span></div></div>
-      <div class="field"><label><span class="code">E6</span>その他経費</label><div class="row"><input data-k="otherExpense" type="number" step="0.1" min="0"><span class="unit">万円</span></div></div>
+      <div class="field"><label><span class="code">E2</span>火災・地震保険料</label><div class="row"><input data-k="insurance" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div></div>
+      <div class="field"><label><span class="code">E3</span>固定資産税・都市計画税</label><div class="row"><input data-k="propertyTax" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div></div>
+      <div class="field"><label><span class="code">E4</span>修繕積立・維持費</label><div class="row"><input data-k="repair" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div><div class="hint">入力値をそのまま使用（築年数による増加は将来対応）</div></div>
+      <div class="field"><label><span class="code">E5</span>共用部の水道光熱費</label><div class="row"><input data-k="utilities" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div></div>
+      <div class="field"><label><span class="code">E6</span>その他経費</label><div class="row"><input data-k="otherExpense" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div></div>
       <div class="field"><label><span class="code">E7</span>経費合計（通常時）</label><div class="calc" id="out_E7n"></div></div>
       <div class="field"><label><span class="code">E7</span>経費合計（ストレス時）</label><div class="calc" id="out_E7s"></div><div class="hint">管理費が%指定のときは減った家賃に掛けます</div></div>
     </div>
@@ -230,7 +276,8 @@
   <!-- ======================= 設定欄（自分用） ======================= -->
   <section class="self-only no-print">
     <h2>設定欄（自分用）</h2>
-    <div class="note">ここで変えた値は、このページを開いている間だけ有効です。ずっと使う初期値を変えたいときは、ファイル内の「1. 設定ブロック」を書き換えます。</div>
+    <div class="note">ここで変えた値は、このページを開いている間だけ有効です。ずっと使う初期値を変えたいときは、ファイル内の「1. 設定ブロック」を書き換えます。
+      「入力を保存」のファイルには、設定欄の値は入りません（入力欄の値だけ）。</div>
     <div class="grid">
       <div class="field"><label><span class="code">D5</span>家賃ストレス率</label><div class="row"><input data-s="rentStressRate" type="number" step="1" min="0" max="100"><span class="unit">%</span></div></div>
       <div class="field"><label><span class="code">C6</span>金利ストレス幅①</label><div class="row"><span class="unit">＋</span><input data-s="rateStress1" type="number" step="0.1" min="0"><span class="unit">%</span></div></div>
@@ -239,6 +286,14 @@
       <div class="field"><label><span class="code">O5</span>DSCR「回らない」の上限（未満）</label><input data-s="dscrLow" type="number" step="0.01" min="0"></div>
       <div class="field"><label><span class="code">O5</span>DSCR「回る」の下限（以上）</label><input data-s="dscrHigh" type="number" step="0.01" min="0"></div>
     </div>
+    <h3>年次推移：途中で金利が上がるシナリオ</h3>
+    <div class="grid">
+      <div class="field"><label>上昇①：何年目から</label><div class="row"><input data-s="step1Year" type="number" step="1" min="1"><span class="unit">年目から</span></div></div>
+      <div class="field"><label>上昇①：上げ幅（当初金利に対して）</label><div class="row"><span class="unit">＋</span><input data-s="step1Add" type="number" step="0.1" min="0"><span class="unit">%</span></div></div>
+      <div class="field"><label>上昇②：何年目から</label><div class="row"><input data-s="step2Year" type="number" step="1" min="1"><span class="unit">年目から</span></div></div>
+      <div class="field"><label>上昇②：上げ幅（当初金利に対して）</label><div class="row"><span class="unit">＋</span><input data-s="step2Add" type="number" step="0.1" min="0"><span class="unit">%</span></div></div>
+    </div>
+    <div class="hint">上げ幅を0にすると、その上昇は無しになります。</div>
     <h3>F1 法定耐用年数（年）</h3>
     <div class="grid">
       <div class="field"><label>木造</label><input data-s="life_木造" type="number" step="1" min="1"></div>
@@ -262,7 +317,7 @@
     <div class="cards">
       <div class="card"><div class="k">O1 表面利回り</div><div class="v" id="out_O1"></div><div class="f">満室家賃 ÷ 物件価格</div></div>
       <div class="card"><div class="k">O2 実質利回り（NOI利回り）</div><div class="v" id="out_O2"></div><div class="f">(満室家賃＋その他収入−経費) ÷ 総事業費</div></div>
-      <div class="card"><div class="k">O4 返済後の手残り（ストレス時）</div><div class="v" id="out_O4y"></div><div class="f" id="out_O4m"></div></div>
+      <div class="card"><div class="k">O4 返済後の手残り（ストレス時・年）</div><div class="v" id="out_O4y"></div><div class="f" id="out_O4m"></div></div>
       <div class="card" id="card_O5"><div class="k">O5 DSCR（返済余裕度）</div><div class="v" id="out_O5"></div><div class="f">ストレス後NOI ÷ 年間返済額</div></div>
     </div>
     <div id="warn_results"></div>
@@ -272,7 +327,7 @@
   <section class="self-only">
     <h2>全出力（O1〜O8）</h2>
     <table>
-      <tr><th>項目</th><th>値</th><th>計算式</th></tr>
+      <tr><th>項目</th><th class="num">値</th><th>計算式</th></tr>
       <tr><td>O1 表面利回り</td><td class="num" id="t_O1"></td><td class="formula">D1 ÷ B1</td></tr>
       <tr><td>O2 実質利回り</td><td class="num" id="t_O2"></td><td class="formula">(D1＋D4−E7通常) ÷ B4</td></tr>
       <tr><td>O3 ストレス後NOI</td><td class="num" id="t_O3"></td><td class="formula">D6 − E7ストレス時</td></tr>
@@ -284,13 +339,42 @@
     </table>
   </section>
 
+  <!-- ステップ2：逆算 -->
   <section class="self-only">
-    <h2>O7 金利が上がった場合（簡易版）</h2>
-    <table>
-      <thead><tr><th></th><th>金利</th><th>年間返済額</th><th>手残り(年)</th><th>DSCR</th><th>判定</th></tr></thead>
+    <h2>逆算：ここまでなら回る（O9〜O12）</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>項目</th><th class="num" id="rv_h1"></th><th class="num" id="rv_h2"></th><th>今の値</th></tr></thead>
+      <tbody id="t_reverse"></tbody>
+    </table></div>
+    <div class="note">家賃<span class="stressPct"></span>%減のストレス後の収入で、DSCRが目標の値ちょうどになる限界を求めています。
+      O9・O12は今の金利・返済期間、O10・O11は今の借入額で計算しています。</div>
+  </section>
+
+  <!-- ステップ2：O7 金利ストレス本格版 -->
+  <section class="self-only">
+    <h2>O7-1 家賃×金利のマトリクス（DSCR）</h2>
+    <div class="scroll"><table class="matrix" id="t_matrix"></table></div>
+    <div class="note">縦＝満室家賃からの下落率、横＝今の金利からの上昇幅。マスの数字はDSCR、色は判定（緑＝回る／黄＝ぎりぎり／赤＝回らない）。太枠が今の想定です。</div>
+  </section>
+
+  <section class="self-only">
+    <h2>O7-2 金利を刻んだ表（家賃<span class="stressPct"></span>%減のストレス時）</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>上昇幅</th><th class="num">金利</th><th class="num">年間返済額</th><th class="num">手残り(年)</th><th class="num">手残り(月)</th><th class="num">DSCR</th><th class="c">判定</th></tr></thead>
       <tbody id="t_O7"></tbody>
-    </table>
-    <div class="note">ストレス後NOI（O3）は同じで、金利だけを変えて計算しています。</div>
+    </table></div>
+  </section>
+
+  <section class="self-only">
+    <h2>O7-3 途中で金利が上がる場合の年次推移</h2>
+    <div id="proj_summary"></div>
+    <div class="scroll"><table class="proj">
+      <thead><tr><th class="num">年目</th><th class="num">金利</th><th class="num">年間返済額</th><th class="num">うち利息</th><th class="num">年末の残高</th><th class="num">手残り(年)</th><th class="num">DSCR</th><th class="c">判定</th></tr></thead>
+      <tbody id="t_proj"></tbody>
+    </table></div>
+    <div class="note">収入・経費は家賃<span class="stressPct"></span>%減のストレス時の1年目の値のまま一定としています（家賃の下落や修繕費の増加は織り込んでいません）。
+      金利が上がった年からは、その時点の残高と残りの期間で返済額を計算し直しています（元利均等の場合）。
+      住宅ローンにある「5年ルール・125%ルール」（返済額の急な増加を抑える仕組み）は考慮していません。</div>
   </section>
 
   <!-- 前提一覧：両方の画面・印刷に必ず表示 -->
@@ -298,9 +382,11 @@
     <h2>計算の前提</h2>
     <table id="t_premise"></table>
   </section>
-
 </div>
 </main>
+
+<!-- 提案用1枚印刷の中身（画面には出ません。印刷時だけ使います） -->
+<div id="summary"></div>
 </td></tr></tbody></table>
 
 <!--
@@ -328,21 +414,28 @@ const DEFAULT_SETTINGS = {
   dscrHigh: 1.2,        // これ以上は「回る」（緑）、間は「ぎりぎり」（黄）
   usefulLife: { "木造": 22, "軽量鉄骨": 27, "重量鉄骨": 34, "RC": 47, "SRC": 47 },
   usefulLifeMinYears: 2, // 簡便法の最短年数
+  // O7-1 マトリクス・O7-2 表の刻み
+  matrixRentDrops: [0, 10, 20, 30, 40],          // 家賃の下落率（%）
+  rateAdds: [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0],   // 金利の上昇幅（%）
+  // O7-3 年次推移：途中で金利が上がるシナリオ（当初金利に対する上げ幅）
+  step1Year: 6,  step1Add: 1.0,   // 6年目から +1.0%
+  step2Year: 11, step2Add: 2.0,   // 11年目から +2.0%
+  rateCapSearchMax: 30,           // O10 金利上限を探す範囲の上限（%）
   // A2 の選択肢。実際に使う市区町村名に書き換えてください（公開情報の地名のみ）。
   areas: ["サンプル市A", "サンプル市B", "サンプル町C", "その他"],
 };
 
-/* テスト用ダミーデータ（実在の物件ではありません） */
+/* テスト用ダミーデータ（実在の物件ではありません。金額は円） */
 function makeDummyInput() {
   const d = new Date();
   const ym = (d.getFullYear() - 15) + "-" + String(d.getMonth() + 1).padStart(2, "0"); // 築15年
   return {
     name: "サンプル物件（ダミー）", area: "サンプル市A", propertyType: "一棟アパート", structure: "木造",
     builtYm: ym, landArea: 200, floorArea: 240, units: 8, occupancyNow: 90, memo: "テスト用ダミーデータ",
-    price: 8000, miscCost: "", renovation: 200, equity: 1000, loanManual: false, loanAmount: "",
+    price: 80000000, miscCost: null, renovation: 2000000, equity: 10000000, loanManual: false, loanAmount: null,
     loanYears: 25, ratePct: 1.8, method: "annuity", graceMonths: 0,
-    rentFull: 720, rentNow: 648, vacancyRate: 10, otherIncome: 0,
-    mgmtValue: 5, mgmtUnit: "pct", insurance: 15, propertyTax: 40, repair: 40, utilities: 0, otherExpense: 20,
+    rentFull: 7200000, rentNow: 6480000, vacancyRate: 10, otherIncome: 0,
+    mgmtValue: 5, mgmtUnit: "pct", insurance: 150000, propertyTax: 400000, repair: 400000, utilities: 0, otherExpense: 200000,
   };
 }
 
@@ -353,14 +446,15 @@ if (window.PRIVATE_SETTINGS && typeof window.PRIVATE_SETTINGS === "object") {
 
 /* ==========================================================
    2. 計算エンジン（数字だけを扱う。画面には触らない）
-   金額の単位は万円、率は%で受け取ります。
+   金額は円、率は%で受け取ります。
    ========================================================== */
 const Engine = {
   /* 年間返済額（据置後の1年目12か月分）と、据置期間中の年間返済額 */
   annualPayment(principal, ratePct, years, graceMonths, method) {
     const P = principal, r = ratePct / 100 / 12;
     const n = Math.round(years * 12) - graceMonths;   // 元本を返す回数
-    if (!(P > 0) || !(n > 0)) return { annual: 0, graceAnnual: 0, valid: P > 0 ? false : true };
+    if (!(P > 0)) return { annual: 0, graceAnnual: 0, valid: true };
+    if (!(n > 0)) return { annual: 0, graceAnnual: 0, valid: false };
     let annual;
     if (method === "linear") {               // 元金均等：最初の12か月分の合計
       const prin = P / n;
@@ -399,9 +493,95 @@ const Engine = {
     return { label: "回る", level: "green" };
   },
 
-  /* 管理費（万円）：%指定なら、その場面の家賃に掛ける */
-  mgmtFee(input, rentBase) {
-    return input.mgmtUnit === "pct" ? rentBase * input.mgmtValue / 100 : input.mgmtValue;
+  /* 家賃が dropPct% 下がったときの収入・経費・NOI。rentFull を差し替えたいときは第4引数 */
+  noiAt(input, dropPct, rentFull = input.rentFull) {
+    const rent = rentFull * (1 - dropPct / 100);
+    const income = rent + input.otherIncome;
+    const mgmt = input.mgmtUnit === "pct" ? rent * input.mgmtValue / 100 : input.mgmtValue;
+    const fixed = input.insurance + input.propertyTax + input.repair + input.utilities + input.otherExpense;
+    const expense = mgmt + fixed;
+    return { rent, income, mgmt, expense, noi: income - expense };
+  },
+
+  /* ---------- ステップ2：逆算 ---------- */
+
+  /* O9 借入額の上限：DSCR＝target になる借入額（返済額は借入額に比例するので割り算で求まる） */
+  loanCap(noi, target, input) {
+    if (!(noi > 0) || !(target > 0)) return { value: 0, status: "noi" };
+    const per1 = this.annualPayment(1, input.ratePct, input.loanYears, input.graceMonths, input.method);
+    if (!per1.valid || !(per1.annual > 0)) return { value: null, status: "invalid" };
+    return { value: (noi / target) / per1.annual, status: "ok" };
+  },
+
+  /* O10 金利の上限：今の借入額で DSCR＝target になる金利（二分法で探す） */
+  rateCap(noi, target, loan, input, maxRate) {
+    if (!(loan > 0)) return { value: null, status: "noloan" };
+    const allow = noi / target;
+    const pay = r => this.annualPayment(loan, r, input.loanYears, input.graceMonths, input.method).annual;
+    if (pay(0) > allow) return { value: null, status: "under0" };
+    if (pay(maxRate) <= allow) return { value: maxRate, status: "over" };
+    let lo = 0, hi = maxRate;
+    for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (pay(mid) <= allow) lo = mid; else hi = mid; }
+    return { value: lo, status: "ok" };
+  },
+
+  /* O11 家賃下落率の上限：今の返済額で DSCR＝target になる下落率（NOIは下落率に対して直線） */
+  dropCap(input, payment, target) {
+    if (!(payment > 0)) return { value: null, status: "noloan" };
+    const need = target * payment;
+    const f0 = this.noiAt(input, 0).noi - need, f100 = this.noiAt(input, 100).noi - need;
+    if (f0 < 0) return { value: null, status: "under0" };
+    if (f100 >= 0) return { value: 100, status: "over" };
+    return { value: 100 * f0 / (f0 - f100), status: "ok" };
+  },
+
+  /* O12 必要な満室家賃：ストレス率を掛けたあとで DSCR＝target になる満室家賃 */
+  requiredRent(input, s, payment, target) {
+    if (!(payment > 0)) return { value: null, status: "noloan" };
+    const need = target * payment;
+    const n0 = this.noiAt(input, s.rentStressRate, 0).noi, n1 = this.noiAt(input, s.rentStressRate, 1).noi;
+    const slope = n1 - n0;  // 満室家賃1円あたりのNOIの増え方
+    if (!(slope > 0)) return { value: null, status: "invalid" };
+    return { value: Math.max(0, (need - n0) / slope), status: "ok" };
+  },
+
+  /* ---------- ステップ2：年次推移（途中で金利が上がる） ---------- */
+  projection(loan, input, s, noi) {
+    const n = Math.round(input.loanYears * 12), grace = input.graceMonths;
+    if (!(loan > 0) || !(n > grace)) return null;
+    const steps = [[s.step1Year, s.step1Add], [s.step2Year, s.step2Add]]
+      .filter(([y, a]) => y >= 1 && a > 0).sort((a, b) => a[0] - b[0]);
+    const rateOfYear = y => input.ratePct + steps.reduce((acc, [sy, a]) => (y >= sy ? a : acc), 0);
+    const amortN = n - grace, linPrin = loan / amortN;
+    let bal = loan, pmt = null, lastR = null;
+    const rows = [];
+    for (let m = 0; m < n; m++) {
+      const year = Math.floor(m / 12) + 1;
+      const ratePct = rateOfYear(year), r = ratePct / 1200;
+      const interest = bal * r;
+      let pay, prin;
+      if (m < grace) { prin = 0; pay = interest; }
+      else if (input.method === "linear") { prin = Math.min(linPrin, bal); pay = prin + interest; }
+      else {
+        if (pmt === null || r !== lastR) { const left = n - m; pmt = r === 0 ? bal / left : bal * r / (1 - Math.pow(1 + r, -left)); }
+        prin = Math.min(pmt - interest, bal); pay = prin + interest;
+      }
+      lastR = r;
+      bal = Math.max(0, bal - prin);
+      if (!rows[year - 1]) rows[year - 1] = { year, ratePct, payment: 0, interest: 0, endBalance: 0 };
+      const row = rows[year - 1];
+      row.payment += pay; row.interest += interest; row.endBalance = bal;
+    }
+    rows.forEach((row, i) => {
+      row.cash = noi - row.payment;
+      row.dscr = row.payment > 0 ? noi / row.payment : null;
+      row.judge = this.judge(row.dscr, s);
+      row.rateUp = i > 0 && row.ratePct !== rows[i - 1].ratePct;
+    });
+    const withPay = rows.filter(r => r.payment > 0 && r.dscr !== null);
+    const minRow = withPay.reduce((a, b) => (b.dscr < a.dscr ? b : a), withPay[0]);
+    const firstRed = rows.find(r => r.judge && r.judge.level === "red");
+    return { rows, steps, minRow, firstRed, total: rows.reduce((a, r) => a + r.payment, 0) };
   },
 
   /* メイン計算。input・settings を受け取り、結果をまとめて返す */
@@ -426,17 +606,12 @@ const Engine = {
     R.C5grace = pay.graceAnnual;
     R.payValid = pay.valid;
 
-    // D：収入（ストレス後＝満室家賃×(1−ストレス率)＋その他収入）
-    R.rentStressed = input.rentFull * (1 - s.rentStressRate / 100);
-    R.D6 = R.rentStressed + input.otherIncome;
-    R.incomeNormal = input.rentFull + input.otherIncome;
-
-    // E：経費（通常時・ストレス時）
-    const fixed = input.insurance + input.propertyTax + input.repair + input.utilities + input.otherExpense;
-    R.E1normal = this.mgmtFee(input, input.rentFull);
-    R.E1stress = this.mgmtFee(input, R.rentStressed);
-    R.E7normal = R.E1normal + fixed;
-    R.E7stress = R.E1stress + fixed;
+    // D・E：通常時とストレス時
+    const normal = this.noiAt(input, 0), stress = this.noiAt(input, s.rentStressRate);
+    R.D6 = stress.income;
+    R.incomeNormal = normal.income;
+    R.E1normal = normal.mgmt;  R.E1stress = stress.mgmt;
+    R.E7normal = normal.expense; R.E7stress = stress.expense;
 
     // F：耐用年数
     R.F1 = s.usefulLife[input.structure] || null;
@@ -445,21 +620,44 @@ const Engine = {
 
     // O：出力
     R.O1 = div(input.rentFull, input.price);
-    R.O2 = div(R.incomeNormal - R.E7normal, R.B4);
-    R.O3 = R.D6 - R.E7stress;
+    R.O2 = div(normal.noi, R.B4);
+    R.O3 = stress.noi;
     R.O4y = R.O3 - R.C5;
     R.O4m = R.O4y / 12;
     R.O5 = R.C5 > 0 ? R.O3 / R.C5 : null;
     R.O6 = div(R.E7normal + R.C5, input.rentFull);
     R.O8 = this.judge(R.O5, s);
 
-    // O7：金利ストレス（簡易版）
-    R.O7 = [0, s.rateStress1, s.rateStress2].map((add, i) => {
+    // O7-2：金利を刻んだ表（基準＋設定の刻み。C6の2本も必ず含める）
+    const adds = Array.from(new Set([...s.rateAdds, s.rateStress1, s.rateStress2].map(a => Math.round(a * 100) / 100))).sort((a, b) => a - b);
+    R.O7 = adds.map(add => {
       const rate = input.ratePct + add;
       const p = this.annualPayment(R.B6, rate, input.loanYears, input.graceMonths, input.method).annual;
       const dscr = p > 0 ? R.O3 / p : null;
-      return { label: i === 0 ? "基準" : "＋" + add + "%", rate, C5: p, O4y: R.O3 - p, O5: dscr, judge: this.judge(dscr, s) };
+      return { add, rate, C5: p, O4y: R.O3 - p, O5: dscr, judge: this.judge(dscr, s), isC6: add === s.rateStress1 || add === s.rateStress2 };
     });
+
+    // O7-1：家賃×金利のマトリクス
+    const drops = Array.from(new Set([...s.matrixRentDrops, s.rentStressRate])).sort((a, b) => a - b);
+    const payByAdd = s.rateAdds.map(add => this.annualPayment(R.B6, input.ratePct + add, input.loanYears, input.graceMonths, input.method).annual);
+    R.matrix = {
+      drops, adds: s.rateAdds,
+      cells: drops.map(d => { const noi = this.noiAt(input, d).noi;
+        return payByAdd.map(p => { const dscr = p > 0 ? noi / p : null; return { dscr, judge: this.judge(dscr, s) }; }); }),
+    };
+
+    // O9〜O12：逆算（「回る」の下限と「回らない」との境目の2本）
+    R.targets = [s.dscrHigh, s.dscrLow];
+    R.reverse = R.targets.map(t => ({
+      target: t,
+      O9: this.loanCap(R.O3, t, input),
+      O10: this.rateCap(R.O3, t, R.B6, input, s.rateCapSearchMax),
+      O11: this.dropCap(input, R.C5, t),
+      O12: this.requiredRent(input, s, R.C5, t),
+    }));
+
+    // O7-3：年次推移
+    R.proj = this.projection(R.B6, input, s, R.O3);
 
     // 注意・警告
     R.warnings = [];
@@ -476,16 +674,54 @@ const Engine = {
 /* ==========================================================
    3. 画面表示（入力の読み取り・結果の表示）
    ========================================================== */
+const Fmt = {
+  ok(v) { return v !== null && v !== undefined && isFinite(v); },
+  yen(v) { return Fmt.ok(v) ? Math.round(v).toLocaleString("ja-JP") + " 円" : "—"; },
+  man(v) { return Fmt.ok(v) ? (v / 10000).toLocaleString("ja-JP", { maximumFractionDigits: 1 }) + "万円" : ""; },
+  pct(v, d = 2) { return Fmt.ok(v) ? (v * 100).toFixed(d) + " %" : "—"; },
+  pctRaw(v, d = 2) { return Fmt.ok(v) ? Number(v).toFixed(d) + " %" : "—"; },
+  ratio(v) { return Fmt.ok(v) ? v.toFixed(2) : "—"; },
+  /* 入力欄用：3桁ごとにカンマ（小数はそのまま） */
+  groupRaw(raw) {
+    if (raw === "") return "";
+    const [i, d] = raw.split(".");
+    const g = (i.replace(/^0+(?=\d)/, "") || (d !== undefined ? "0" : "")).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return d !== undefined ? g + "." + d : g;
+  },
+  num(v) { return v === null || v === undefined || v === "" || !isFinite(v) ? "" : Fmt.groupRaw(String(v)); },
+};
+
 const UI = {
   settings: null,
   mode: "nagano",   // "nagano"＝入力画面、"self"＝詳細モード
+  last: null,       // 直近の { input, s, R, today }
 
-  /* 表示用の書式 */
-  man(v, d = 1) { return v === null || !isFinite(v) ? "—" : v.toLocaleString("ja-JP", { minimumFractionDigits: d, maximumFractionDigits: d }) + " 万円"; },
-  pct(v, d = 2) { return v === null || !isFinite(v) ? "—" : (v * 100).toFixed(d) + " %"; },
-  ratio(v) { return v === null || !isFinite(v) ? "—" : v.toFixed(2); },
   $(id) { return document.getElementById(id); },
   set(id, text) { const el = this.$(id); if (el) el.textContent = text; },
+  esc(t) { return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); },
+
+  /* 入力中にカンマを付け直す（全角数字は半角に、カーソル位置は保つ） */
+  formatLive(el) {
+    const pos = el.selectionStart ?? el.value.length;
+    const half = v => v.replace(/[０-９．，]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+    const digitsBefore = half(el.value.slice(0, pos)).replace(/[^0-9.]/g, "").length;
+    let raw = half(el.value).replace(/[^0-9.]/g, "");
+    const parts = raw.split(".");
+    raw = parts.shift() + (parts.length ? "." + parts.join("") : "");
+    const f = Fmt.groupRaw(raw);
+    if (f === el.value) return;
+    el.value = f;
+    let i = 0, c = 0;
+    while (i < f.length && c < digitsBefore) { if (/[0-9.]/.test(f[i])) c++; i++; }
+    try { el.setSelectionRange(i, i); } catch (e) { /* 何もしない */ }
+  },
+
+  parseNum(str) {
+    const v = String(str).replace(/,/g, "").trim();
+    if (v === "") return null;
+    const n = Number(v);
+    return isFinite(n) ? n : null;
+  },
 
   /* 入力欄の読み取り */
   readInput() {
@@ -493,13 +729,14 @@ const UI = {
     document.querySelectorAll("[data-k]").forEach(el => {
       const k = el.dataset.k;
       if (el.type === "checkbox") out[k] = el.checked;
-      else if (el.type === "number") out[k] = el.value === "" ? null : Number(el.value);
+      else if (el.classList.contains("numtxt")) out[k] = this.parseNum(el.value);
       else out[k] = el.value;
     });
     // 数字の空欄は0とみなす（ただし B2 諸費用は空欄＝自動計算、B6 は直接入力時のみ）
-    const zeroIfEmpty = ["landArea","floorArea","units","occupancyNow","price","renovation","equity","loanYears","ratePct","graceMonths",
-                         "rentFull","rentNow","vacancyRate","otherIncome","mgmtValue","insurance","propertyTax","repair","utilities","otherExpense"];
-    zeroIfEmpty.forEach(k => { if (out[k] === null || isNaN(out[k])) out[k] = 0; });
+    document.querySelectorAll("[data-k].numtxt").forEach(el => {
+      const k = el.dataset.k;
+      if (k !== "miscCost" && k !== "loanAmount" && out[k] === null) out[k] = 0;
+    });
     return out;
   },
 
@@ -507,6 +744,7 @@ const UI = {
     document.querySelectorAll("[data-k]").forEach(el => {
       const v = data[el.dataset.k];
       if (el.type === "checkbox") el.checked = !!v;
+      else if (el.classList.contains("numtxt")) el.value = Fmt.num(v);
       else el.value = v === undefined || v === null ? "" : v;
     });
   },
@@ -529,24 +767,52 @@ const UI = {
     });
   },
 
-  premises(input, s, R, today) {
+  /* 計算の前提（画面・印刷・CSV・テキストで共通） */
+  premises(input, s, R, today, forCustomer = false) {
     const methodName = input.method === "linear" ? "元金均等" : "元利均等";
-    return [
+    const list = [
+      ["金額の単位", "円"],
       ["家賃ストレス率（D5）", s.rentStressRate + "%（満室家賃をこの割合だけ減らして計算）"],
       ["ストレス後の収入の基準", "満室想定の年間家賃（D1）。空室はストレス率に含む考え方で、空室率（D3）は掛けていません"],
-      ["空室率の見込み（D3）", input.vacancyRate + "%（参考表示。ステップ1の計算では未使用）"],
+      ["空室率の見込み（D3）", input.vacancyRate + "%（参考表示。計算では未使用）"],
       ["通常時の収入（O2・O6）", "満室想定の年間家賃（D1）＋その他収入（O6は家賃のみ）"],
       ["金利（C2）", input.ratePct + "%（変動金利前提）"],
       ["金利ストレス幅（C6）", "＋" + s.rateStress1 + "%、＋" + s.rateStress2 + "%"],
       ["返済期間・方式", input.loanYears + "年・" + methodName + (input.graceMonths > 0 ? "・据置" + input.graceMonths + "か月" : "")],
       ["年間返済額（C5）の扱い", "据置期間終了後の最初の12か月分" + (input.method === "linear" ? "（元金均等は1年目が最大）" : "")],
       ["諸費用（B2）", R.miscAuto ? "空欄のため物件価格×" + s.miscCostRate + "%で仮置き" : "入力値"],
-      ["管理費（E1）", input.mgmtUnit === "pct" ? "家賃の" + input.mgmtValue + "%（ストレス時は減った家賃に掛ける）" : "定額 " + input.mgmtValue + "万円"],
+      ["管理費（E1）", input.mgmtUnit === "pct" ? "家賃の" + input.mgmtValue + "%（ストレス時は減った家賃に掛ける）" : "定額 " + Fmt.yen(input.mgmtValue)],
       ["修繕積立・維持費（E4）", "入力値をそのまま使用（築年数による増加は未反映）"],
       ["判定のしきい値（DSCR）", s.dscrLow.toFixed(2) + "未満＝回らない／" + s.dscrLow.toFixed(2) + "以上" + s.dscrHigh.toFixed(2) + "未満＝ぎりぎり／" + s.dscrHigh.toFixed(2) + "以上＝回る"],
       ["法定耐用年数（F1）", Object.entries(s.usefulLife).map(([k, v]) => k + v + "年").join("・") + "（税務上の取扱いは要確認）"],
       ["基準日（築年数の計算）", today.getFullYear() + "年" + (today.getMonth() + 1) + "月" + today.getDate() + "日"],
     ];
+    if (this.mode === "self" && !forCustomer) {
+      list.push(["逆算（O9〜O12）の目標", "DSCR " + s.dscrHigh.toFixed(2) + "（回るの下限）と " + s.dscrLow.toFixed(2) + "（回らないとの境目）。家賃" + s.rentStressRate + "%減のストレス後で計算"]);
+      const st = [[s.step1Year, s.step1Add], [s.step2Year, s.step2Add]].filter(([y, a]) => a > 0).map(([y, a]) => y + "年目から＋" + a + "%");
+      list.push(["年次推移（O7-3）のシナリオ", (st.length ? st.join("、") : "金利上昇なし") + "。収入・経費はストレス時1年目のまま一定"]);
+    }
+    return list;
+  },
+
+  reverseText(key, v) {
+    if (!v) return "—";
+    if (key === "O9") return v.status === "noi" ? "0 円（NOIがマイナス）" : Fmt.yen(v.value);
+    if (key === "O10") {
+      if (v.status === "noloan") return "—（借入なし）";
+      if (v.status === "under0") return "金利0%でも届かない";
+      if (v.status === "over") return v.value + "% 以上";
+      const diff = v.value - this.last.input.ratePct;
+      return Fmt.pctRaw(v.value) + "（今より" + (diff >= 0 ? "＋" : "−") + Math.abs(diff).toFixed(2) + "%）";
+    }
+    if (key === "O11") {
+      if (v.status === "noloan") return "—（借入なし）";
+      if (v.status === "under0") return "下落0%でも届かない";
+      if (v.status === "over") return "100%";
+      return Fmt.pctRaw(v.value, 1);
+    }
+    if (key === "O12") return v.status === "ok" ? Fmt.yen(v.value) : "—";
+    return "—";
   },
 
   render() {
@@ -554,29 +820,39 @@ const UI = {
     const input = this.readInput();
     const s = this.readSettings();
     const R = Engine.calculate(input, s, today);
+    this.last = { input, s, R, today };
 
     // B6 直接入力の切替
     this.$("loanAmount").disabled = !input.loanManual;
-    if (!input.loanManual) this.$("loanAmount").value = Math.round(R.B6 * 10) / 10;
+    if (!input.loanManual) this.$("loanAmount").value = Fmt.num(Math.round(R.B6));
+
+    // 入力欄の下に「＝○○万円」
+    document.querySelectorAll("[data-money]").forEach(el => {
+      const h = el.closest(".field").querySelector(".man-hint");
+      const v = this.parseNum(el.value);
+      if (h) h.textContent = v ? "＝ " + Fmt.man(v) : "";
+    });
+    const mh = this.$("mgmtValue").closest(".field").querySelector(".man-hint");
+    if (mh) mh.textContent = input.mgmtUnit === "yen" && input.mgmtValue ? "＝ " + Fmt.man(input.mgmtValue) : "";
 
     // A
     this.set("out_age", R.elapsedMonths === null ? "—" : Math.floor(R.elapsedMonths / 12) + "年" + (R.elapsedMonths % 12) + "か月");
     // B
-    this.set("hint_misc", R.miscAuto ? "自動：" + this.man(R.B2) + "（物件価格×" + s.miscCostRate + "%）" : "入力値を使用");
-    this.set("out_B4", this.man(R.B4));
-    this.set("out_B7", this.pct(R.B7, 1));
-    this.set("out_B8", this.pct(R.B8, 1));
+    this.set("hint_misc", R.miscAuto ? "自動：" + Fmt.yen(R.B2) + "（物件価格×" + s.miscCostRate + "%）" : "入力値を使用");
+    this.set("out_B4", Fmt.yen(R.B4));
+    this.set("out_B7", Fmt.pct(R.B7, 1));
+    this.set("out_B8", Fmt.pct(R.B8, 1));
     // C
-    this.set("out_C5", this.man(R.C5) + "（月 " + this.man(R.C5 / 12) + "）");
-    this.set("hint_C5", input.graceMonths > 0 ? "据置後の12か月分。据置中は年 " + this.man(R.C5grace) + "（利息のみ）" : "");
+    this.set("out_C5", Fmt.yen(R.C5) + "（月 " + Fmt.yen(R.C5 / 12) + "）");
+    this.set("hint_C5", input.graceMonths > 0 ? "据置後の12か月分。据置中は年 " + Fmt.yen(R.C5grace) + "（利息のみ）" : "");
     this.set("out_C6", "＋" + s.rateStress1 + "%、＋" + s.rateStress2 + "%");
     // D
     this.set("out_D5", s.rentStressRate + " %");
-    this.set("out_D6", this.man(R.D6));
+    this.set("out_D6", Fmt.yen(R.D6));
     // E
-    this.set("hint_mgmt", "通常時 " + this.man(R.E1normal) + "／ストレス時 " + this.man(R.E1stress));
-    this.set("out_E7n", this.man(R.E7normal));
-    this.set("out_E7s", this.man(R.E7stress));
+    this.set("hint_mgmt", "通常時 " + Fmt.yen(R.E1normal) + "／ストレス時 " + Fmt.yen(R.E1stress));
+    this.set("out_E7n", Fmt.yen(R.E7normal));
+    this.set("out_E7s", Fmt.yen(R.E7stress));
     // F
     this.set("out_F1", R.F1 === null ? "—" : R.F1 + " 年（" + input.structure + "）");
     this.set("out_F2", R.F2 === null ? "—（築年月を入力）" : R.F2 + " 年");
@@ -585,11 +861,11 @@ const UI = {
 
     // 結果
     document.querySelectorAll(".stressPct").forEach(el => el.textContent = s.rentStressRate);
-    this.set("out_O1", this.pct(R.O1));
-    this.set("out_O2", this.pct(R.O2));
-    this.set("out_O4y", "年 " + this.man(R.O4y));
-    this.set("out_O4m", "月 " + this.man(R.O4m) + "（ストレス後NOI − 年間返済額）");
-    this.set("out_O5", this.ratio(R.O5));
+    this.set("out_O1", Fmt.pct(R.O1));
+    this.set("out_O2", Fmt.pct(R.O2));
+    this.set("out_O4y", Fmt.yen(R.O4y));
+    this.set("out_O4m", "月 " + Fmt.yen(R.O4m) + "（ストレス後NOI − 年間返済額）");
+    this.set("out_O5", Fmt.ratio(R.O5));
     const lv = R.O8 ? R.O8.level : "none";
     this.$("card_O5").className = "card lv-" + lv;
     this.$("judgeBox").className = "judge lv-" + lv;
@@ -598,18 +874,65 @@ const UI = {
     this.$("warn_results").innerHTML = R.warnings.map(w => '<div class="warn">' + this.esc(w) + "</div>").join("");
 
     // 自分用：全出力
-    this.set("t_O1", this.pct(R.O1));
-    this.set("t_O2", this.pct(R.O2));
-    this.set("t_O3", this.man(R.O3));
-    this.set("t_O4y", this.man(R.O4y));
-    this.set("t_O4m", this.man(R.O4m));
-    this.set("t_O5", this.ratio(R.O5));
-    this.set("t_O6", this.pct(R.O6, 1));
+    this.set("t_O1", Fmt.pct(R.O1));
+    this.set("t_O2", Fmt.pct(R.O2));
+    this.set("t_O3", Fmt.yen(R.O3));
+    this.set("t_O4y", Fmt.yen(R.O4y));
+    this.set("t_O4m", Fmt.yen(R.O4m));
+    this.set("t_O5", Fmt.ratio(R.O5));
+    this.set("t_O6", Fmt.pct(R.O6, 1));
     this.set("t_O8", R.O8 ? R.O8.label : "—");
+
+    // 逆算
+    this.set("rv_h1", "DSCR " + s.dscrHigh.toFixed(2) + "（回る）");
+    this.set("rv_h2", "DSCR " + s.dscrLow.toFixed(2) + "（境目）");
+    const [a, b] = R.reverse;
+    const needEquity = v => (v && v.status === "ok" ? Math.max(0, R.B4 - v.value) : null);
+    const rows = [
+      ["O9 借入額の上限", this.reverseText("O9", a.O9), this.reverseText("O9", b.O9), Fmt.yen(R.B6)],
+      ["　必要な自己資金（総事業費−O9）", Fmt.yen(needEquity(a.O9)), Fmt.yen(needEquity(b.O9)), Fmt.yen(input.equity)],
+      ["O10 金利の上限", this.reverseText("O10", a.O10), this.reverseText("O10", b.O10), Fmt.pctRaw(input.ratePct)],
+      ["O11 家賃下落率の上限（満室家賃から）", this.reverseText("O11", a.O11), this.reverseText("O11", b.O11), "想定 " + s.rentStressRate + " %"],
+      ["O12 必要な満室家賃（年）", this.reverseText("O12", a.O12), this.reverseText("O12", b.O12), Fmt.yen(input.rentFull)],
+      ["　必要な表面利回り（O12÷物件価格）",
+        Fmt.pct(a.O12.status === "ok" && input.price > 0 ? a.O12.value / input.price : null),
+        Fmt.pct(b.O12.status === "ok" && input.price > 0 ? b.O12.value / input.price : null), Fmt.pct(R.O1)],
+    ];
+    this.$("t_reverse").innerHTML = rows.map(r => "<tr><td>" + this.esc(r[0]) + "</td><td class='num'>" + this.esc(r[1]) +
+      "</td><td class='num'>" + this.esc(r[2]) + "</td><td class='num'>" + this.esc(r[3]) + "</td></tr>").join("");
+
+    // マトリクス
+    const M = R.matrix;
+    this.$("t_matrix").innerHTML =
+      "<tr><th>家賃下落＼金利</th>" + M.adds.map(ad => "<th class='c'>＋" + ad.toFixed(1) + "%<br><small>" + (input.ratePct + ad).toFixed(2) + "%</small></th>").join("") + "</tr>" +
+      M.drops.map((d, i) => "<tr><th class='c'>−" + d + "%</th>" + M.cells[i].map((c, j) =>
+        "<td class='lv-" + (c.judge ? c.judge.level : "none") + (d === s.rentStressRate && M.adds[j] === 0 ? " here" : "") + "' title='" +
+        (c.judge ? c.judge.label : "") + "'>" + Fmt.ratio(c.dscr) + "</td>").join("") + "</tr>").join("");
+
+    // 金利刻み表
     this.$("t_O7").innerHTML = R.O7.map(r =>
-      "<tr><td>" + r.label + "</td><td class='num'>" + r.rate.toFixed(2) + " %</td><td class='num'>" + this.man(r.C5) +
-      "</td><td class='num'>" + this.man(r.O4y) + "</td><td class='num'>" + this.ratio(r.O5) +
-      "</td><td class='lv-" + (r.judge ? r.judge.level : "none") + "' style='text-align:center'>" + (r.judge ? r.judge.label : "—") + "</td></tr>").join("");
+      "<tr" + (r.isC6 ? " style='font-weight:bold'" : "") + "><td>" + (r.add === 0 ? "基準" : "＋" + r.add.toFixed(1) + "%") +
+      "</td><td class='num'>" + r.rate.toFixed(2) + " %</td><td class='num'>" + Fmt.yen(r.C5) +
+      "</td><td class='num'>" + Fmt.yen(r.O4y) + "</td><td class='num'>" + Fmt.yen(r.O4y / 12) + "</td><td class='num'>" + Fmt.ratio(r.O5) +
+      "</td><td class='c lv-" + (r.judge ? r.judge.level : "none") + "'>" + (r.judge ? r.judge.label : "—") + "</td></tr>").join("");
+
+    // 年次推移
+    const P = R.proj;
+    if (!P) {
+      this.$("proj_summary").innerHTML = '<div class="note">借入がないか、返済期間が不正なため表示できません。</div>';
+      this.$("t_proj").innerHTML = "";
+    } else {
+      const stepTxt = P.steps.length ? P.steps.map(([y, ad]) => y + "年目から＋" + ad + "%").join("、") : "金利上昇なし";
+      this.$("proj_summary").innerHTML = '<div class="note">シナリオ：当初 ' + input.ratePct + "%、" + this.esc(stepTxt) +
+        "。<br>最も苦しい年：" + P.minRow.year + "年目（DSCR " + Fmt.ratio(P.minRow.dscr) + "・" + (P.minRow.judge ? P.minRow.judge.label : "—") + "）" +
+        "／初めて「回らない」になる年：" + (P.firstRed ? P.firstRed.year + "年目" : "なし") +
+        "／返済総額：" + Fmt.yen(P.total) + "</div>";
+      this.$("t_proj").innerHTML = P.rows.map(r =>
+        "<tr" + (r.rateUp ? " class='rate-up'" : "") + "><td class='num'>" + r.year + "</td><td class='num'>" + r.ratePct.toFixed(2) + "%</td><td class='num'>" +
+        Fmt.yen(r.payment) + "</td><td class='num'>" + Fmt.yen(r.interest) + "</td><td class='num'>" + Fmt.yen(r.endBalance) +
+        "</td><td class='num'>" + Fmt.yen(r.cash) + "</td><td class='num'>" + Fmt.ratio(r.dscr) + "</td><td class='c lv-" +
+        (r.judge ? r.judge.level : "none") + "'>" + (r.judge ? r.judge.label : "—") + "</td></tr>").join("");
+    }
 
     // 前提一覧
     this.$("t_premise").innerHTML = this.premises(input, s, R, today)
@@ -618,13 +941,12 @@ const UI = {
     window.__lastResult = R; // 動作確認用
   },
 
-  esc(t) { return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); },
-
   setMode(mode) {
     this.mode = mode;
     document.body.classList.toggle("mode-self", mode === "self");
     this.set("btnMode", mode === "self" ? "入力画面（長野さん用）へ" : "詳細モード（自分用）へ");
     this.set("modeLabel", mode === "self" ? "表示中：詳細モード（自分用）" : "表示中：入力画面");
+    this.render();
   },
 
   init() {
@@ -634,17 +956,201 @@ const UI = {
     const sel = this.$("areaSelect");
     sel.innerHTML = '<option value="">（選択してください）</option>' +
       this.settings.areas.map(a => "<option>" + this.esc(a) + "</option>").join("");
+    // 金額欄の下に「＝○○万円」を出す場所を作る
+    document.querySelectorAll("[data-money], #mgmtValue").forEach(el => {
+      const h = document.createElement("div"); h.className = "man-hint";
+      el.closest(".row").after(h);
+    });
     this.writeInput(makeDummyInput());
     this.writeSettings(this.settings);
-    document.addEventListener("input", () => this.render());
+    document.addEventListener("input", e => { if (e.target.classList && e.target.classList.contains("numtxt")) this.formatLive(e.target); this.render(); });
     document.addEventListener("change", () => this.render());
     this.$("btnMode").addEventListener("click", () => this.setMode(this.mode === "self" ? "nagano" : "self"));
     this.$("btnDummy").addEventListener("click", () => {
-      this.writeInput(makeDummyInput()); this.writeSettings(this.settings); this.render();
+      this.writeInput(makeDummyInput()); this.writeSettings(this.settings); this.render(); Share.msg("ダミーデータに戻しました");
     });
-    this.$("btnPrint").addEventListener("click", () => window.print());
+    Share.init();
     this.setMode(location.hash === "#self" ? "self" : "nagano");
-    this.render();
+  },
+};
+
+/* ==========================================================
+   3-2. 印刷・共有（すべてこのパソコンの中だけで動きます）
+   ========================================================== */
+const Share = {
+  msgTimer: null,
+  msg(t) { const el = UI.$("toolMsg"); el.textContent = t; clearTimeout(this.msgTimer); this.msgTimer = setTimeout(() => el.textContent = "", 4000); },
+
+  stamp() { const d = new Date(); return d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); },
+  /* ファイル名は英数字のみ（日本語名はブラウザによって「download」に置き換わるため） */
+  fileBase() {
+    const d = new Date();
+    return "property-simulation_" + this.stamp() + "_" + String(d.getHours()).padStart(2, "0") + String(d.getMinutes()).padStart(2, "0");
+  },
+  download(filename, text, type) {
+    const blob = new Blob([text], { type });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+
+  /* 共有用の項目一覧（区分・項目・値）。長野さん用画面では主な結果だけ、詳細モードでは全部 */
+  rows() {
+    const { input, s, R, today } = UI.last;
+    const self = UI.mode === "self";
+    const methodName = input.method === "linear" ? "元金均等" : "元利均等";
+    const out = [];
+    const add = (g, k, v) => out.push([g, k, v]);
+    add("物件", "A1 物件名", input.name); add("物件", "A2 所在エリア", input.area); add("物件", "A3 物件種別", input.propertyType);
+    add("物件", "A4 構造", input.structure); add("物件", "A5 築年月", input.builtYm);
+    add("物件", "築年数", R.elapsedMonths === null ? "—" : Math.floor(R.elapsedMonths / 12) + "年" + (R.elapsedMonths % 12) + "か月");
+    add("物件", "A6 土地面積", Fmt.num(input.landArea) + " ㎡"); add("物件", "A7 延床面積", Fmt.num(input.floorArea) + " ㎡");
+    add("物件", "A8 戸数", input.units + " 戸"); add("物件", "A9 現況入居率", input.occupancyNow + " %"); add("物件", "A10 備考", input.memo);
+    add("資金計画", "B1 物件価格", Fmt.yen(input.price)); add("資金計画", "B2 諸費用", Fmt.yen(R.B2) + (R.miscAuto ? "（自動）" : ""));
+    add("資金計画", "B3 改修・修繕費", Fmt.yen(input.renovation)); add("資金計画", "B4 総事業費", Fmt.yen(R.B4));
+    add("資金計画", "B5 自己資金", Fmt.yen(input.equity)); add("資金計画", "B6 借入額", Fmt.yen(R.B6));
+    add("資金計画", "B7 自己資金割合", Fmt.pct(R.B7, 1)); add("資金計画", "B8 借入割合", Fmt.pct(R.B8, 1));
+    add("借入条件", "C1〜C4", input.loanYears + "年・" + input.ratePct + "%・" + methodName + "・据置" + input.graceMonths + "か月");
+    add("借入条件", "C5 年間返済額", Fmt.yen(R.C5));
+    add("収入", "D1 満室想定の年間家賃", Fmt.yen(input.rentFull)); add("収入", "D2 現況の年間家賃（参考）", Fmt.yen(input.rentNow));
+    add("収入", "D4 その他収入", Fmt.yen(input.otherIncome)); add("収入", "D6 ストレス後の年間収入", Fmt.yen(R.D6));
+    add("経費", "E7 経費合計（通常時）", Fmt.yen(R.E7normal)); add("経費", "E7 経費合計（ストレス時）", Fmt.yen(R.E7stress));
+    add("耐用年数", "F1／F2／F3", (R.F1 ?? "—") + "年／" + (R.F2 ?? "—") + "年／" + (R.F3 ?? "—") + "年");
+    add("結果", "O8 判定（家賃" + s.rentStressRate + "%減）", R.O8 ? R.O8.label : "—");
+    add("結果", "O1 表面利回り", Fmt.pct(R.O1)); add("結果", "O2 実質利回り", Fmt.pct(R.O2));
+    if (self) add("結果", "O3 ストレス後NOI", Fmt.yen(R.O3));
+    add("結果", "O4 返済後の手残り（年）", Fmt.yen(R.O4y)); add("結果", "O4 返済後の手残り（月）", Fmt.yen(R.O4m));
+    add("結果", "O5 DSCR", Fmt.ratio(R.O5));
+    if (self) {
+      add("結果", "O6 損益分岐の入居率", Fmt.pct(R.O6, 1));
+      R.reverse.forEach(v => {
+        const t = "DSCR " + v.target.toFixed(2);
+        add("逆算（" + t + "）", "O9 借入額の上限", UI.reverseText("O9", v.O9));
+        add("逆算（" + t + "）", "O10 金利の上限", UI.reverseText("O10", v.O10));
+        add("逆算（" + t + "）", "O11 家賃下落率の上限", UI.reverseText("O11", v.O11));
+        add("逆算（" + t + "）", "O12 必要な満室家賃", UI.reverseText("O12", v.O12));
+      });
+      R.O7.forEach(r => add("O7-2 金利ストレス", (r.add === 0 ? "基準" : "＋" + r.add.toFixed(1) + "%") + "（" + r.rate.toFixed(2) + "%）",
+        "返済 " + Fmt.yen(r.C5) + "／手残り " + Fmt.yen(r.O4y) + "／DSCR " + Fmt.ratio(r.O5) + "／" + (r.judge ? r.judge.label : "—")));
+    }
+    R.warnings.forEach(w => add("注意", "警告", w));
+    UI.premises(input, s, R, today).forEach(([k, v]) => add("前提", k, v));
+    return out;
+  },
+
+  csv() {
+    const q = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+    const { R, input } = UI.last;
+    const lines = [[DISCLAIMER], ["作成日", this.stamp()], [], ["区分", "項目", "値"], ...this.rows()];
+    if (UI.mode === "self") {
+      const M = R.matrix;
+      lines.push([], ["O7-1 家賃×金利のマトリクス（DSCR）"], ["家賃下落＼金利上昇", ...M.adds.map(a => "+" + a.toFixed(1) + "%（" + (input.ratePct + a).toFixed(2) + "%）")]);
+      M.drops.forEach((d, i) => lines.push(["-" + d + "%", ...M.cells[i].map(c => Fmt.ratio(c.dscr) + (c.judge ? " " + c.judge.label : ""))]));
+      if (R.proj) {
+        lines.push([], ["O7-3 年次推移"], ["年目", "金利(%)", "年間返済額(円)", "うち利息(円)", "年末の残高(円)", "手残り(円)", "DSCR", "判定"]);
+        R.proj.rows.forEach(r => lines.push([r.year, r.ratePct.toFixed(2), Math.round(r.payment), Math.round(r.interest), Math.round(r.endBalance), Math.round(r.cash), Fmt.ratio(r.dscr), r.judge ? r.judge.label : "—"]));
+      }
+    }
+    lines.push([], [DISCLAIMER]);
+    // 先頭の ﻿ は、Excelで文字化けしないための印（BOM）
+    this.download(this.fileBase() + ".csv", "﻿" + lines.map(l => l.map(q).join(",")).join("\r\n"), "text/csv;charset=utf-8");
+    this.msg("CSVを保存しました（ダウンロードフォルダ）");
+  },
+
+  text() {
+    const { s } = UI.last;
+    const lines = ["【物件シミュレーション結果（目安）】", "※" + DISCLAIMER, ""];
+    let g = "";
+    this.rows().forEach(([grp, k, v]) => {
+      if (grp === "前提") return;
+      if (grp !== g) { lines.push("■" + grp); g = grp; }
+      lines.push("・" + k + "：" + v);
+    });
+    lines.push("", "■計算の前提");
+    this.rows().filter(r => r[0] === "前提").forEach(([, k, v]) => lines.push("・" + k + "：" + v));
+    lines.push("", "※" + DISCLAIMER);
+    return lines.join("\n");
+  },
+
+  async copy() {
+    const t = this.text();
+    try { await navigator.clipboard.writeText(t); this.msg("結果をコピーしました（メール等に貼り付けできます）"); return; }
+    catch (e) { /* 下の方法で再挑戦 */ }
+    const ta = document.createElement("textarea"); ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand("copy"); ta.remove();
+    this.msg(ok ? "結果をコピーしました（メール等に貼り付けできます）" : "コピーできませんでした");
+  },
+
+  save() {
+    const data = { format: "property-simulator", version: 2, unit: "円", disclaimer: DISCLAIMER, savedAt: new Date().toISOString(), input: UI.readInput() };
+    this.download(this.fileBase() + ".json", JSON.stringify(data, null, 2), "application/json");
+    this.msg("入力を保存しました（ダウンロードフォルダ）");
+  },
+
+  load(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!data || data.format !== "property-simulator" || typeof data.input !== "object") throw new Error("形式が違います");
+        const base = makeDummyInput(), next = {};
+        Object.keys(base).forEach(k => {              // 知っている項目だけを取り込む
+          const v = data.input[k];
+          if (v === undefined) next[k] = base[k];
+          else if (typeof base[k] === "number" || k === "miscCost" || k === "loanAmount") next[k] = v === null || v === "" ? null : Number(v);
+          else if (typeof base[k] === "boolean") next[k] = !!v;
+          else next[k] = String(v);
+        });
+        UI.writeInput(next); UI.render();
+        this.msg("読み込みました：" + file.name);
+      } catch (e) { alert("このファイルは読み込めませんでした（" + e.message + "）。「入力を保存」で作ったファイルを選んでください。"); }
+    };
+    reader.readAsText(file, "utf-8");
+  },
+
+  summaryHtml() {
+    const { input, s, R, today } = UI.last;
+    const e = UI.esc.bind(UI);
+    const methodName = input.method === "linear" ? "元金均等" : "元利均等";
+    const tr = (k, v) => "<tr><th>" + e(k) + "</th><td class='num'>" + e(v) + "</td></tr>";
+    const lv = R.O8 ? R.O8.level : "none";
+    return "<h1>物件収益シミュレーション（目安）</h1>" +
+      "<div class='meta'>作成日：" + today.getFullYear() + "年" + (today.getMonth() + 1) + "月" + today.getDate() + "日　／　金額の単位：円</div>" +
+      "<div class='cols'><div><h2>物件の概要</h2><table>" +
+        tr("物件名", input.name) + tr("所在エリア", input.area) + tr("種別・構造", input.propertyType + "・" + input.structure) +
+        tr("築年数", R.elapsedMonths === null ? "—" : Math.floor(R.elapsedMonths / 12) + "年" + (R.elapsedMonths % 12) + "か月") +
+        tr("土地／延床", Fmt.num(input.landArea) + "㎡／" + Fmt.num(input.floorArea) + "㎡") + tr("戸数／現況入居率", input.units + "戸／" + input.occupancyNow + "%") +
+      "</table><h2>資金計画・借入条件</h2><table>" +
+        tr("物件価格", Fmt.yen(input.price)) + tr("総事業費", Fmt.yen(R.B4)) + tr("自己資金", Fmt.yen(input.equity)) +
+        tr("借入額", Fmt.yen(R.B6)) + tr("返済期間・金利・方式", input.loanYears + "年・" + input.ratePct + "%・" + methodName) +
+        tr("年間返済額", Fmt.yen(R.C5)) + tr("満室想定の年間家賃", Fmt.yen(input.rentFull)) +
+      "</table></div><div><h2>結果（家賃" + s.rentStressRate + "%減のストレス時）</h2>" +
+        "<div class='sj lv-" + lv + "'>判定<br><span class='big'>" + (R.O8 ? R.O8.label : "—") + "</span></div><table>" +
+        tr("表面利回り", Fmt.pct(R.O1)) + tr("実質利回り（NOI利回り）", Fmt.pct(R.O2)) +
+        tr("返済後の手残り（年）", Fmt.yen(R.O4y)) + tr("返済後の手残り（月）", Fmt.yen(R.O4m)) + tr("DSCR（返済余裕度）", Fmt.ratio(R.O5)) +
+      "</table>" + R.warnings.map(w => "<div class='warn'>" + e(w) + "</div>").join("") +
+      (input.memo ? "<h2>備考</h2><div>" + e(input.memo) + "</div>" : "") + "</div></div>" +
+      "<h2>計算の前提</h2><table>" + UI.premises(input, s, R, today, true).map(([k, v]) => "<tr><th style='width:30%'>" + e(k) + "</th><td>" + e(v) + "</td></tr>").join("") + "</table>";
+  },
+
+  printSummary() {
+    UI.render();
+    UI.$("summary").innerHTML = this.summaryHtml();
+    document.body.classList.add("print-summary");
+    window.print();
+  },
+
+  init() {
+    UI.$("btnPrint").addEventListener("click", () => { document.body.classList.remove("print-summary"); window.print(); });
+    UI.$("btnPrintSummary").addEventListener("click", () => this.printSummary());
+    window.addEventListener("afterprint", () => document.body.classList.remove("print-summary"));
+    UI.$("btnCsv").addEventListener("click", () => this.csv());
+    UI.$("btnCopy").addEventListener("click", () => this.copy());
+    UI.$("btnSave").addEventListener("click", () => this.save());
+    UI.$("btnLoad").addEventListener("click", () => UI.$("fileLoad").click());
+    UI.$("fileLoad").addEventListener("change", ev => { const f = ev.target.files[0]; if (f) this.load(f); ev.target.value = ""; });
   },
 };
 
