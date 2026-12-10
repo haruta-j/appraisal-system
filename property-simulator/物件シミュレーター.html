@@ -3,12 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>物件シミュレーター（ステップ2：収益性・金利ストレス・逆算）</title>
+<title>物件シミュレーター（収益性・担保価格の目安）</title>
 <!--
   ============================================================
   物件シミュレーター
     ステップ1：収益性（家賃ストレス）
     ステップ2：金利ストレス本格版・逆算・印刷と共有
+    ステップ3：担保価格の目安（積算評価・収益還元評価）
   ------------------------------------------------------------
   ・ブラウザだけで動きます。インターネット接続は不要です。
   ・入力した数字は外部に送信しません（このブラウザの中だけで計算）。
@@ -18,7 +19,8 @@
       1. 設定ブロック   … 初期値・しきい値など（DEFAULT_SETTINGS）
       2. 計算エンジン   … 数字だけを扱う部分（Engine）
       3. 画面表示       … 入力の読み取り・結果の表示・印刷・共有（UI / Share）
-  ・ステップ3（担保評価）は Engine と UI に部品を足して追加する想定です。
+  ・掛け目（勤務先に関わる値）はこのファイルには書きません。
+    自分だけが持つ private-settings.js で設定します（README参照）。
   ============================================================
 -->
 <style>
@@ -154,7 +156,7 @@
 <tbody><tr><td>
 <header>
   <div class="top">
-    <h1>物件シミュレーター <small style="font-weight:normal;font-size:13px;">収益性（家賃ストレス・金利ストレス・逆算）</small></h1>
+    <h1>物件シミュレーター <small style="font-weight:normal;font-size:13px;">収益性（家賃・金利ストレス、逆算）／担保価格の目安</small></h1>
     <span class="mode-label" id="modeLabel"></span>
     <button id="btnMode" type="button">詳細モード（自分用）へ</button>
   </div>
@@ -237,7 +239,7 @@
     <div class="grid">
       <div class="field"><label><span class="code">D1</span>満室想定の年間家賃</label><div class="row"><input data-k="rentFull" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div></div>
       <div class="field"><label><span class="code">D2</span>現況の年間家賃</label><div class="row"><input data-k="rentNow" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div><div class="hint">参考表示（計算では使いません）</div></div>
-      <div class="field"><label><span class="code">D3</span>空室率の見込み</label><div class="row"><input data-k="vacancyRate" class="numtxt" inputmode="decimal"><span class="unit">%</span></div><div class="hint">参考表示（計算では使いません）</div></div>
+      <div class="field"><label><span class="code">D3</span>空室率の見込み</label><div class="row"><input data-k="vacancyRate" class="numtxt" inputmode="decimal"><span class="unit">%</span></div><div class="hint">収益性の計算では使いません（H6で「空室率を反映」を選んだときの収益還元評価だけに使用）</div></div>
       <div class="field"><label><span class="code">D4</span>その他収入</label><div class="row"><input data-k="otherIncome" data-money class="numtxt" inputmode="numeric"><span class="unit">円</span></div><div class="hint">駐車場・自販機など</div></div>
       <div class="field"><label><span class="code">D5</span>家賃ストレス率</label><div class="calc" id="out_D5"></div><div class="hint">詳細モードの設定欄で変更</div></div>
       <div class="field"><label><span class="code">D6</span>ストレス後の年間収入</label><div class="calc" id="out_D6"></div><div class="hint">D1×(1−D5)＋D4</div></div>
@@ -273,6 +275,34 @@
       簡便法：法定耐用年数をすべて経過＝法定×20%、一部経過＝法定−経過年数＋経過年数×20%（1年未満切捨て・最短2年）。</div>
   </section>
 
+  <section>
+    <h2>G. 土地の評価（担保価格の目安）</h2>
+    <div class="grid">
+      <div class="field"><label><span class="code">G1</span>単価の種類</label>
+        <select data-k="landPriceType"><option value="rosen">路線価</option><option value="koji">公示地価・基準地価</option><option value="other">その他（取引事例など）</option></select></div>
+      <div class="field"><label><span class="code">G2</span>1㎡あたりの単価</label><div class="row"><input data-k="landUnitPrice" data-money class="numtxt" inputmode="numeric"><span class="unit">円/㎡</span></div></div>
+      <div class="field"><label><span class="code">G3</span>時価に換算した単価</label><div class="calc" id="out_G3"></div><div class="hint" id="hint_G3"></div></div>
+      <div class="field"><label><span class="code">G4</span>補正率（形・道路の付き方など）</label><div class="row"><input data-k="landAdjust" class="numtxt" inputmode="decimal"><span class="unit">%</span></div><div class="hint">補正しないときは100%</div></div>
+      <div class="field"><label><span class="code">G5</span>持分割合（区分・共有のとき）</label><div class="row"><input data-k="landShare" class="numtxt" inputmode="decimal"><span class="unit">%</span></div><div class="hint">区分は敷地全体の面積をA6に入れ、敷地権の割合をここに入れます</div></div>
+      <div class="field"><label><span class="code">G6</span>土地の評価額</label><div class="calc" id="out_G6"></div><div class="hint">G3 × 土地面積 × G4 × G5</div></div>
+    </div>
+    <div class="note">単価は、国税庁の路線価、国土交通省の公示地価、都道府県の基準地価などの公開情報を、入力する人が調べて手入力します（自動収集はしません）。</div>
+  </section>
+
+  <section>
+    <h2>H. 建物の評価・収益還元</h2>
+    <div class="grid">
+      <div class="field"><label><span class="code">H1</span>再調達単価（建て直す費用）</label><div class="row"><input data-k="bldgUnitOverride" data-money class="numtxt" inputmode="numeric" placeholder="空欄＝構造別の初期値"><span class="unit">円/㎡</span></div><div class="hint" id="hint_H1"></div></div>
+      <div class="field"><label><span class="code">H2</span>再調達価格</label><div class="calc" id="out_H2"></div><div class="hint">H1 × 延床面積</div></div>
+      <div class="field"><label><span class="code">H3</span>残価率</label><div class="calc" id="out_H3"></div><div class="hint">(法定耐用年数−築年数) ÷ 法定耐用年数。超過は0%</div></div>
+      <div class="field"><label><span class="code">H4</span>建物の評価額</label><div class="calc" id="out_H4"></div><div class="hint">H2 × H3</div></div>
+      <div class="field"><label><span class="code">H5</span>還元利回り</label><div class="row"><input data-k="capRate" class="numtxt" inputmode="decimal"><span class="unit">%</span></div><div class="hint">収益還元評価＝NOI ÷ 還元利回り</div></div>
+      <div class="field"><label><span class="code">H6</span>還元に使うNOI</label>
+        <select data-k="noiBasis"><option value="vacancy">空室率を反映した通常時</option><option value="full">満室の通常時</option><option value="stress">家賃ストレス後</option></select>
+        <div class="hint" id="hint_H6"></div></div>
+    </div>
+  </section>
+
   <!-- ======================= 設定欄（自分用） ======================= -->
   <section class="self-only no-print">
     <h2>設定欄（自分用）</h2>
@@ -302,11 +332,29 @@
       <div class="field"><label>RC</label><input data-s="life_RC" type="number" step="1" min="1"></div>
       <div class="field"><label>SRC</label><input data-s="life_SRC" type="number" step="1" min="1"></div>
     </div>
+    <h3>担保評価</h3>
+    <div class="grid">
+      <div class="field"><label>路線価を時価に換算（路線価 ÷ この割合）</label><div class="row"><input data-s="rosenToMarketPct" type="number" step="1" min="1" max="100"><span class="unit">%</span></div></div>
+      <div class="field"><label>再調達単価：木造</label><div class="row"><input data-s="rc_木造" type="number" step="1000" min="0"><span class="unit">円/㎡</span></div></div>
+      <div class="field"><label>再調達単価：軽量鉄骨</label><div class="row"><input data-s="rc_軽量鉄骨" type="number" step="1000" min="0"><span class="unit">円/㎡</span></div></div>
+      <div class="field"><label>再調達単価：重量鉄骨</label><div class="row"><input data-s="rc_重量鉄骨" type="number" step="1000" min="0"><span class="unit">円/㎡</span></div></div>
+      <div class="field"><label>再調達単価：RC</label><div class="row"><input data-s="rc_RC" type="number" step="1000" min="0"><span class="unit">円/㎡</span></div></div>
+      <div class="field"><label>再調達単価：SRC</label><div class="row"><input data-s="rc_SRC" type="number" step="1000" min="0"><span class="unit">円/㎡</span></div></div>
+    </div>
+    <div class="note">掛け目はここでは設定できません。自分だけが持つ private-settings.js で設定します（READMEを参照）。</div>
   </section>
 </div>
 
 <!-- ======================= 結果 ======================= -->
 <div class="results">
+  <section>
+    <h2>総合まとめ</h2>
+    <div class="cards">
+      <div class="card" id="sum_card1"><div class="k">目線① 収益性（家賃<span class="stressPct"></span>%減のストレス時）</div><div class="v" id="sum_judge"></div><div class="f" id="sum_judge_f"></div></div>
+      <div class="card"><div class="k">目線② 担保価格の目安（保守的）</div><div class="v" id="sum_p3"></div><div class="f" id="sum_p3_f"></div></div>
+    </div>
+  </section>
+
   <section>
     <h2>結果（家賃<span class="stressPct"></span>%減のストレス時）</h2>
     <div class="judge lv-none" id="judgeBox">
@@ -321,6 +369,20 @@
       <div class="card" id="card_O5"><div class="k">O5 DSCR（返済余裕度）</div><div class="v" id="out_O5"></div><div class="f">ストレス後NOI ÷ 年間返済額</div></div>
     </div>
     <div id="warn_results"></div>
+  </section>
+
+  <!-- ステップ3：担保価格の目安 -->
+  <section>
+    <h2>担保価格の目安（P1〜P4）</h2>
+    <table><thead><tr><th>項目</th><th class="num">金額</th><th class="num">物件価格比</th></tr></thead><tbody id="t_collateral"></tbody></table>
+    <div id="warn_collateral"></div>
+    <div class="note">公開情報と一般的な考え方による目安です。掛け目は掛けていません。</div>
+  </section>
+
+  <section class="self-only">
+    <h2>掛け目と借入額との比較（P5・P6）</h2>
+    <table><thead><tr><th>項目</th><th class="num">掛け目なし</th><th class="num">掛け目あり</th></tr></thead><tbody id="t_haircut"></tbody></table>
+    <div class="note" id="haircut_note"></div>
   </section>
 
   <!-- 自分用：全出力 -->
@@ -421,6 +483,12 @@ const DEFAULT_SETTINGS = {
   step1Year: 6,  step1Add: 1.0,   // 6年目から +1.0%
   step2Year: 11, step2Add: 2.0,   // 11年目から +2.0%
   rateCapSearchMax: 30,           // O10 金利上限を探す範囲の上限（%）
+  // ステップ3：担保価格の目安
+  rosenToMarketPct: 80,           // 路線価は時価の約8割 → 路線価 ÷ 80% で時価に換算
+  capRateDefault: 6.0,            // H5 還元利回りの初期値（%）
+  rebuildCost: { "木造": 150000, "軽量鉄骨": 170000, "重量鉄骨": 190000, "RC": 200000, "SRC": 220000 }, // H1 再調達単価（円/㎡）の一般的な目安
+  // 掛け目（%）。100＝掛けない。このファイルでは変えず、private-settings.js でだけ設定します。
+  haircut: { land: 100, building: 100, income: 100 },
   // A2 の選択肢。実際に使う市区町村名に書き換えてください（公開情報の地名のみ）。
   areas: ["サンプル市A", "サンプル市B", "サンプル町C", "その他"],
 };
@@ -436,12 +504,20 @@ function makeDummyInput() {
     loanYears: 25, ratePct: 1.8, method: "annuity", graceMonths: 0,
     rentFull: 7200000, rentNow: 6480000, vacancyRate: 10, otherIncome: 0,
     mgmtValue: 5, mgmtUnit: "pct", insurance: 150000, propertyTax: 400000, repair: 400000, utilities: 0, otherExpense: 200000,
+    landPriceType: "rosen", landUnitPrice: 120000, landAdjust: 100, landShare: 100,
+    bldgUnitOverride: null, capRate: DEFAULT_SETTINGS.capRateDefault, noiBasis: "vacancy",
   };
 }
 
 /* 自分用の別ファイル（private-settings.js）があれば上書き */
+window.PRIVATE_LOADED = false;
 if (window.PRIVATE_SETTINGS && typeof window.PRIVATE_SETTINGS === "object") {
-  Object.assign(DEFAULT_SETTINGS, window.PRIVATE_SETTINGS);
+  Object.entries(window.PRIVATE_SETTINGS).forEach(([k, v]) => {
+    const cur = DEFAULT_SETTINGS[k];
+    if (cur && typeof cur === "object" && !Array.isArray(cur) && v && typeof v === "object") Object.assign(cur, v);
+    else DEFAULT_SETTINGS[k] = v;
+  });
+  window.PRIVATE_LOADED = true;
 }
 
 /* ==========================================================
@@ -584,6 +660,50 @@ const Engine = {
     return { rows, steps, minRow, firstRed, total: rows.reduce((a, r) => a + r.payment, 0) };
   },
 
+  /* ---------- ステップ3：担保価格の目安 ---------- */
+  collateral(input, s, R) {
+    const C = {};
+    // G：土地
+    C.landRate = input.landPriceType === "rosen" ? input.landUnitPrice / (s.rosenToMarketPct / 100) : input.landUnitPrice;
+    C.G6 = C.landRate * input.landArea * input.landAdjust / 100 * input.landShare / 100;
+    // H：建物
+    C.bldgOverride = input.bldgUnitOverride !== null && input.bldgUnitOverride > 0;
+    C.H1 = C.bldgOverride ? input.bldgUnitOverride : (s.rebuildCost[input.structure] || 0);
+    C.H2 = C.H1 * input.floorArea;
+    C.H3 = R.F1 > 0 && R.elapsedMonths !== null ? Math.max(0, (R.F1 * 12 - R.elapsedMonths) / (R.F1 * 12)) : null;
+    C.H4 = C.H3 === null ? null : C.H2 * C.H3;
+    // P1：積算評価
+    C.P1 = C.H4 === null ? null : C.G6 + C.H4;
+    // P2：収益還元評価
+    C.noi = input.noiBasis === "stress" ? R.O3 : input.noiBasis === "full" ? this.noiAt(input, 0).noi : this.noiAt(input, input.vacancyRate).noi;
+    C.P2 = input.capRate > 0 ? Math.max(0, C.noi) / (input.capRate / 100) : null;
+    // P3：保守的な目安（低い方）
+    const vals = [C.P1, C.P2].filter(v => v !== null);
+    C.P3 = vals.length ? Math.min(...vals) : null;
+    C.P3from = C.P3 === null ? "" : C.P3 === C.P1 ? "積算評価" : "収益還元評価";
+    // P4：物件価格比
+    const ratio = v => (v !== null && input.price > 0 ? v / input.price : null);
+    C.P1r = ratio(C.P1); C.P2r = ratio(C.P2); C.P4 = ratio(C.P3);
+    // P5：掛け目を掛けた後
+    const h = s.haircut;
+    C.P1h = C.H4 === null ? null : C.G6 * h.land / 100 + C.H4 * h.building / 100;
+    C.P2h = C.P2 === null ? null : C.P2 * h.income / 100;
+    const hv = [C.P1h, C.P2h].filter(v => v !== null);
+    C.P3h = hv.length ? Math.min(...hv) : null;
+    // P6：借入額との比較
+    C.diff = C.P3 === null ? null : C.P3 - R.B6;
+    C.diffH = C.P3h === null ? null : C.P3h - R.B6;
+    C.ltv = C.P3 > 0 ? R.B6 / C.P3 : null;
+    C.ltvH = C.P3h > 0 ? R.B6 / C.P3h : null;
+    // 注意
+    C.warnings = [];
+    if (!(input.landUnitPrice > 0)) C.warnings.push("土地の単価（G2）が未入力のため、土地の評価額は0円で計算しています。");
+    if (!(input.capRate > 0)) C.warnings.push("還元利回り（H5）を入力してください。収益還元評価を計算できません。");
+    if (C.H3 === null) C.warnings.push("築年月（A5）が未入力のため、建物の評価額を計算できません。");
+    if (C.noi <= 0 && input.capRate > 0) C.warnings.push("還元に使うNOIが0円以下のため、収益還元評価は0円です。");
+    return C;
+  },
+
   /* メイン計算。input・settings を受け取り、結果をまとめて返す */
   calculate(input, s, today) {
     const R = {};
@@ -658,6 +778,9 @@ const Engine = {
 
     // O7-3：年次推移
     R.proj = this.projection(R.B6, input, s, R.O3);
+
+    // ステップ3：担保価格の目安
+    R.col = this.collateral(input, s, R);
 
     // 注意・警告
     R.warnings = [];
@@ -735,7 +858,7 @@ const UI = {
     // 数字の空欄は0とみなす（ただし B2 諸費用は空欄＝自動計算、B6 は直接入力時のみ）
     document.querySelectorAll("[data-k].numtxt").forEach(el => {
       const k = el.dataset.k;
-      if (k !== "miscCost" && k !== "loanAmount" && out[k] === null) out[k] = 0;
+      if (k !== "miscCost" && k !== "loanAmount" && k !== "bldgUnitOverride" && out[k] === null) out[k] = 0;
     });
     return out;
   },
@@ -755,6 +878,7 @@ const UI = {
       const k = el.dataset.s, v = Number(el.value);
       if (el.value === "" || isNaN(v)) return;
       if (k.startsWith("life_")) s.usefulLife[k.slice(5)] = v;
+      else if (k.startsWith("rc_")) s.rebuildCost[k.slice(3)] = v;
       else s[k] = v;
     });
     return s;
@@ -763,7 +887,7 @@ const UI = {
   writeSettings(s) {
     document.querySelectorAll("[data-s]").forEach(el => {
       const k = el.dataset.s;
-      el.value = k.startsWith("life_") ? s.usefulLife[k.slice(5)] : s[k];
+      el.value = k.startsWith("life_") ? s.usefulLife[k.slice(5)] : k.startsWith("rc_") ? s.rebuildCost[k.slice(3)] : s[k];
     });
   },
 
@@ -774,7 +898,7 @@ const UI = {
       ["金額の単位", "円"],
       ["家賃ストレス率（D5）", s.rentStressRate + "%（満室家賃をこの割合だけ減らして計算）"],
       ["ストレス後の収入の基準", "満室想定の年間家賃（D1）。空室はストレス率に含む考え方で、空室率（D3）は掛けていません"],
-      ["空室率の見込み（D3）", input.vacancyRate + "%（参考表示。計算では未使用）"],
+      ["空室率の見込み（D3）", input.vacancyRate + "%（収益性の計算では未使用。" + (input.noiBasis === "vacancy" ? "収益還元評価のNOIに使用）" : "今回の収益還元評価でも未使用）")],
       ["通常時の収入（O2・O6）", "満室想定の年間家賃（D1）＋その他収入（O6は家賃のみ）"],
       ["金利（C2）", input.ratePct + "%（変動金利前提）"],
       ["金利ストレス幅（C6）", "＋" + s.rateStress1 + "%、＋" + s.rateStress2 + "%"],
@@ -786,13 +910,66 @@ const UI = {
       ["判定のしきい値（DSCR）", s.dscrLow.toFixed(2) + "未満＝回らない／" + s.dscrLow.toFixed(2) + "以上" + s.dscrHigh.toFixed(2) + "未満＝ぎりぎり／" + s.dscrHigh.toFixed(2) + "以上＝回る"],
       ["法定耐用年数（F1）", Object.entries(s.usefulLife).map(([k, v]) => k + v + "年").join("・") + "（税務上の取扱いは要確認）"],
       ["基準日（築年数の計算）", today.getFullYear() + "年" + (today.getMonth() + 1) + "月" + today.getDate() + "日"],
+      ["土地の単価（G）", UI.landTypeName(input.landPriceType) + (input.landPriceType === "rosen" ? "（÷" + s.rosenToMarketPct + "%で時価に換算）" : "") +
+        "・補正率" + input.landAdjust + "%・持分" + input.landShare + "%"],
+      ["建物の再調達単価（H1）", (R.col.bldgOverride ? "入力値 " : "構造別の初期値 ") + Fmt.yen(R.col.H1) + "/㎡"],
+      ["建物の残価率（H3）", "（法定耐用年数−築年数）÷法定耐用年数。耐用年数を過ぎたら0%"],
+      ["収益還元評価（P2）", "NOI（" + UI.noiBasisName(input.noiBasis) + "）÷ 還元利回り " + input.capRate + "%"],
+      ["担保価格の目安（P3）", "積算評価と収益還元評価の低い方。掛け目は掛けていません"],
     ];
     if (this.mode === "self" && !forCustomer) {
+      list.push(["掛け目（P5）", "土地" + s.haircut.land + "%・建物" + s.haircut.building + "%・収益還元" + s.haircut.income + "%" +
+        (window.PRIVATE_LOADED ? "（private-settings.js の値）" : "（private-settings.js なし＝掛けない）")]);
       list.push(["逆算（O9〜O12）の目標", "DSCR " + s.dscrHigh.toFixed(2) + "（回るの下限）と " + s.dscrLow.toFixed(2) + "（回らないとの境目）。家賃" + s.rentStressRate + "%減のストレス後で計算"]);
       const st = [[s.step1Year, s.step1Add], [s.step2Year, s.step2Add]].filter(([y, a]) => a > 0).map(([y, a]) => y + "年目から＋" + a + "%");
       list.push(["年次推移（O7-3）のシナリオ", (st.length ? st.join("、") : "金利上昇なし") + "。収入・経費はストレス時1年目のまま一定"]);
     }
     return list;
+  },
+
+  landTypeName(t) { return t === "rosen" ? "路線価" : t === "koji" ? "公示地価・基準地価" : "その他（取引事例など）"; },
+  noiBasisName(b) { return b === "stress" ? "家賃ストレス後" : b === "full" ? "満室の通常時" : "空室率を反映した通常時"; },
+
+  renderCollateral(input, s, R) {
+    const C = R.col;
+    // G・H の計算欄
+    this.set("out_G3", Fmt.yen(C.landRate) + " /㎡");
+    this.set("hint_G3", input.landPriceType === "rosen" ? "路線価 ÷ " + s.rosenToMarketPct + "%" : "入力した単価のまま");
+    this.set("out_G6", Fmt.yen(C.G6));
+    this.set("hint_H1", C.bldgOverride ? "入力値を使用" : "構造別の初期値（" + input.structure + "）：" + Fmt.yen(s.rebuildCost[input.structure]) + "/㎡");
+    this.set("out_H2", Fmt.yen(C.H2));
+    this.set("out_H3", C.H3 === null ? "—" : (C.H3 * 100).toFixed(1) + " %");
+    this.set("out_H4", Fmt.yen(C.H4));
+    this.set("hint_H6", "NOI：" + Fmt.yen(C.noi) + "（" + this.noiBasisName(input.noiBasis) + "）");
+    // 総合まとめ
+    this.set("sum_judge", R.O8 ? R.O8.label : "—");
+    this.set("sum_judge_f", "DSCR " + Fmt.ratio(R.O5) + "／返済後の手残り 年 " + Fmt.yen(R.O4y));
+    this.$("sum_card1").className = "card lv-" + (R.O8 ? R.O8.level : "none");
+    this.set("sum_p3", Fmt.yen(C.P3));
+    this.set("sum_p3_f", (C.P3from ? C.P3from + "の方が低い" : "") + "／物件価格比 " + Fmt.pct(C.P4, 1));
+    // P1〜P4
+    const row = (k, v, r, bold) => "<tr" + (bold ? " style='font-weight:bold'" : "") + "><td>" + this.esc(k) + "</td><td class='num'>" + this.esc(v) + "</td><td class='num'>" + this.esc(r) + "</td></tr>";
+    this.$("t_collateral").innerHTML =
+      row("　土地の評価額（G6）", Fmt.yen(C.G6), "") +
+      row("　建物の評価額（H4）", Fmt.yen(C.H4), "") +
+      row("P1 積算評価（土地＋建物）", Fmt.yen(C.P1), Fmt.pct(C.P1r, 1)) +
+      row("P2 収益還元評価（NOI÷" + input.capRate + "%）", Fmt.yen(C.P2), Fmt.pct(C.P2r, 1)) +
+      row("P3 保守的な目安（P1とP2の低い方）", Fmt.yen(C.P3), "", true) +
+      row("P4 物件価格比（P3÷物件価格）", "", Fmt.pct(C.P4, 1), true);
+    this.$("warn_collateral").innerHTML = C.warnings.map(w => '<div class="warn">' + this.esc(w) + "</div>").join("");
+    // P5・P6（自分用）
+    const r2 = (k, a, b) => "<tr><td>" + this.esc(k) + "</td><td class='num'>" + this.esc(a) + "</td><td class='num'>" + this.esc(b) + "</td></tr>";
+    const sign = v => (Fmt.ok(v) ? (v >= 0 ? "＋" : "−") + Math.abs(Math.round(v)).toLocaleString("ja-JP") + " 円" : "—");
+    this.$("t_haircut").innerHTML =
+      r2("P1 積算評価", Fmt.yen(C.P1), Fmt.yen(C.P1h)) +
+      r2("P2 収益還元評価", Fmt.yen(C.P2), Fmt.yen(C.P2h)) +
+      r2("P5 保守的な目安（低い方）", Fmt.yen(C.P3), Fmt.yen(C.P3h)) +
+      r2("借入額（B6）", Fmt.yen(R.B6), Fmt.yen(R.B6)) +
+      r2("P6 評価額 − 借入額", sign(C.diff), sign(C.diffH)) +
+      r2("P6 借入額 ÷ 評価額", Fmt.pct(C.ltv, 1), Fmt.pct(C.ltvH, 1));
+    this.set("haircut_note", "掛け目：土地" + s.haircut.land + "%・建物" + s.haircut.building + "%・収益還元" + s.haircut.income + "%" +
+      (window.PRIVATE_LOADED ? "（private-settings.js の値を使用中）" : "（private-settings.js が無いため、掛け目は100%＝掛けない）") +
+      "。評価額−借入額がマイナスのときは、評価額より借入額が多いことを示します。");
   },
 
   reverseText(key, v) {
@@ -882,6 +1059,9 @@ const UI = {
     this.set("t_O5", Fmt.ratio(R.O5));
     this.set("t_O6", Fmt.pct(R.O6, 1));
     this.set("t_O8", R.O8 ? R.O8.label : "—");
+
+    // ステップ3：担保価格の目安
+    this.renderCollateral(input, s, R);
 
     // 逆算
     this.set("rv_h1", "DSCR " + s.dscrHigh.toFixed(2) + "（回る）");
@@ -1022,7 +1202,18 @@ const Share = {
     if (self) add("結果", "O3 ストレス後NOI", Fmt.yen(R.O3));
     add("結果", "O4 返済後の手残り（年）", Fmt.yen(R.O4y)); add("結果", "O4 返済後の手残り（月）", Fmt.yen(R.O4m));
     add("結果", "O5 DSCR", Fmt.ratio(R.O5));
+    const C = R.col;
+    add("担保価格の目安", "G6 土地の評価額", Fmt.yen(C.G6) + "（" + UI.landTypeName(input.landPriceType) + " " + Fmt.yen(input.landUnitPrice) + "/㎡）");
+    add("担保価格の目安", "H4 建物の評価額", Fmt.yen(C.H4) + "（再調達 " + Fmt.yen(C.H1) + "/㎡・残価率 " + (C.H3 === null ? "—" : (C.H3 * 100).toFixed(1) + "%") + "）");
+    add("担保価格の目安", "P1 積算評価", Fmt.yen(C.P1));
+    add("担保価格の目安", "P2 収益還元評価", Fmt.yen(C.P2) + "（NOI " + Fmt.yen(C.noi) + "・" + UI.noiBasisName(input.noiBasis) + " ÷ " + input.capRate + "%）");
+    add("担保価格の目安", "P3 保守的な目安", Fmt.yen(C.P3));
+    add("担保価格の目安", "P4 物件価格比", Fmt.pct(C.P4, 1));
+    C.warnings.forEach(w => add("注意", "担保評価", w));
     if (self) {
+      add("掛け目（自分用）", "P5 掛け目を掛けた後の目安", Fmt.yen(C.P3h) + "（土地" + s.haircut.land + "%・建物" + s.haircut.building + "%・収益還元" + s.haircut.income + "%）");
+      add("掛け目（自分用）", "P6 評価額−借入額（掛け目なし／あり）", Fmt.yen(C.diff) + "／" + Fmt.yen(C.diffH));
+      add("掛け目（自分用）", "P6 借入額÷評価額（掛け目なし／あり）", Fmt.pct(C.ltv, 1) + "／" + Fmt.pct(C.ltvH, 1));
       add("結果", "O6 損益分岐の入居率", Fmt.pct(R.O6, 1));
       R.reverse.forEach(v => {
         const t = "DSCR " + v.target.toFixed(2);
@@ -1084,7 +1275,7 @@ const Share = {
   },
 
   save() {
-    const data = { format: "property-simulator", version: 2, unit: "円", disclaimer: DISCLAIMER, savedAt: new Date().toISOString(), input: UI.readInput() };
+    const data = { format: "property-simulator", version: 3, unit: "円", disclaimer: DISCLAIMER, savedAt: new Date().toISOString(), input: UI.readInput() };
     this.download(this.fileBase() + ".json", JSON.stringify(data, null, 2), "application/json");
     this.msg("入力を保存しました（ダウンロードフォルダ）");
   },
@@ -1098,8 +1289,8 @@ const Share = {
         const base = makeDummyInput(), next = {};
         Object.keys(base).forEach(k => {              // 知っている項目だけを取り込む
           const v = data.input[k];
-          if (v === undefined) next[k] = base[k];
-          else if (typeof base[k] === "number" || k === "miscCost" || k === "loanAmount") next[k] = v === null || v === "" ? null : Number(v);
+          if (v === undefined) next[k] = k === "landUnitPrice" ? null : base[k];   // 古い保存ファイルにダミーの単価を入れない
+          else if (typeof base[k] === "number" || k === "miscCost" || k === "loanAmount" || k === "bldgUnitOverride") next[k] = v === null || v === "" ? null : Number(v);
           else if (typeof base[k] === "boolean") next[k] = !!v;
           else next[k] = String(v);
         });
@@ -1130,7 +1321,10 @@ const Share = {
         "<div class='sj lv-" + lv + "'>判定<br><span class='big'>" + (R.O8 ? R.O8.label : "—") + "</span></div><table>" +
         tr("表面利回り", Fmt.pct(R.O1)) + tr("実質利回り（NOI利回り）", Fmt.pct(R.O2)) +
         tr("返済後の手残り（年）", Fmt.yen(R.O4y)) + tr("返済後の手残り（月）", Fmt.yen(R.O4m)) + tr("DSCR（返済余裕度）", Fmt.ratio(R.O5)) +
-      "</table>" + R.warnings.map(w => "<div class='warn'>" + e(w) + "</div>").join("") +
+      "</table><h2>担保価格の目安（掛け目なし）</h2><table>" +
+        tr("積算評価（土地＋建物）", Fmt.yen(R.col.P1)) + tr("収益還元評価", Fmt.yen(R.col.P2)) +
+        tr("保守的な目安（低い方）", Fmt.yen(R.col.P3)) + tr("物件価格比", Fmt.pct(R.col.P4, 1)) +
+      "</table>" + R.warnings.concat(R.col.warnings).map(w => "<div class='warn'>" + e(w) + "</div>").join("") +
       (input.memo ? "<h2>備考</h2><div>" + e(input.memo) + "</div>" : "") + "</div></div>" +
       "<h2>計算の前提</h2><table>" + UI.premises(input, s, R, today, true).map(([k, v]) => "<tr><th style='width:30%'>" + e(k) + "</th><td>" + e(v) + "</td></tr>").join("") + "</table>";
   },
